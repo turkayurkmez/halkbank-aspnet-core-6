@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
+using ECommerce.Api.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
 
 builder.Services.AddControllers();
 builder.Services.AddScoped<DemoLifeTime>();
+
+builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
 
 var app = builder.Build();
 //request pipe-line (sırası) burada başlar:
@@ -21,6 +24,8 @@ var app = builder.Build();
     
 
 // });
+
+app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");
 app.UseMiddleware<LoggingMiddleware>();
 
 //ikinci
