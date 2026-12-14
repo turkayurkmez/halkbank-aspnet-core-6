@@ -1,0 +1,14 @@
+using System;
+
+namespace ECommerce.Domain.Entities;
+
+//Veri modeli: Daha sonra db'de temsil edilecek her bir ürünün tanımı:
+public class Product
+{
+   public int Id { get; set; }
+   public string Name { get; set; } = string.Empty;
+   public string Sku { get; set; } = string.Empty;
+   public decimal Price { get; set; }
+   public int Stock { get; set; }
+   public int CategoryId { get; set; }
+}

@@ -1,0 +1,34 @@
+using ECommerce.Application.Services;
+using ECommerce.Domain.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ECommerce.Api.Controllers
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class ProductsController : ControllerBase
+    {
+        //ProductsController nesnesinin sorumluluğu: 
+        //Gelen istekleri karşılamak, 
+        // işlemi yönlendirmek 
+        // ve sonucu istemciye iletmek
+
+        [HttpGet]    
+        public async Task<IActionResult> GetProducts()
+        {
+            var service = new ProductService();
+            await Task.CompletedTask;
+            return Ok(service.GetProducts());
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> AddProduct(Product product)
+        {
+             var service = new ProductService();
+            await Task.CompletedTask;
+            service.AddProduct(product);
+            return Ok(product);
+        }
+    }
+}
