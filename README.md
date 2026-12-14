@@ -13,28 +13,45 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 ## Proje Yapısı
 
 ```text
-ECommerce.slnx          # Solution dosyası
-ECommerce.Api/          # Web API projesi
-  Program.cs            # Uygulama başlangıcı, servis kayıtları, middleware pipeline
-  Controllers/          # ShopController
-  Middlewares/          # LoggingMiddleware, RequestTimingMiddleware
-  Options/              # ShopSettingsOption (Options Pattern)
-  DemoLifeTime.cs       # Service lifetime demosu
-  appsettings*.json     # Yapılandırma
-  Properties/launchSettings.json
-  ECommerce.Api.http    # Hızlı endpoint test dosyası
+ECommerce/
+  ECommerce.slnx                 # Solution dosyası (dört projeyi içerir)
+  ECommerce.Api/                 # Sunum katmanı: Web API
+    Program.cs                   # Servis kayıtları, middleware pipeline
+    Controllers/                 # ShopController, ProductsController
+    Middlewares/                 # ExceptionHandling, Logging, RequestTiming
+    Options/                     # ShopSettingsOption (Options Pattern)
+    DemoLifeTime.cs              # Service lifetime demosu
+    appsettings*.json            # Yapılandırma
+    Properties/launchSettings.json
+    ECommerce.Api.http           # Hızlı endpoint test dosyası
+  ECommerce.Application/         # Uygulama katmanı
+    Services/ProductService.cs
+    Class1.cs                    # Şablondan kalan boş sınıf
+  ECommerce.Domain/              # Domain katmanı
+    Entities/Product.cs
+    Class1.cs                    # Şablondan kalan boş sınıf
+Demo.Solid/                      # SOLID örnekleri (console uygulaması)
+  Program.cs
+  SRP.cs                         # Single Responsibility
+  OCP.cs                         # Open/Closed
 ```
 
 ## Çalıştırma
 
+Komutlar repo kök dizininden çalıştırılır:
+
 ```bash
-dotnet run --project ECommerce.Api
+dotnet run --project ECommerce/ECommerce.Api   # API (http profili: http://localhost:5020)
+dotnet run --project Demo.Solid                # SOLID örnekleri
 ```
 
 Test için:
 
 - `GET /ping` → `{ "message": "Uygulama ayakta!" }`
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
+- `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
+- `GET /api/products` → ürün listesi
+- `POST /api/products` → gönderilen ürüne `Id` atayıp geri döner (kalıcı değildir, bkz. Gün 3)
 
 ---
 
@@ -66,3 +83,45 @@ Test için:
 - **ShopController:** `[ApiController]` ve `api/[controller]` rotasıyla `GET /api/shop` endpoint'i eklendi; ayarları `Ok(_option)` ile JSON döner.
 - **Ortama göre yapılandırma:** `appsettings.json` (EUR, 15), `appsettings.Development.json` (USD, 15) ve `appsettings.Production.json` (TRY, 50) dosyalarında farklı `ShopSettings` değerleri tanımlandı; aktif ortama göre ilgili dosya temel ayarların üzerine yazılır. `launchSettings.json` profilleri eklendi.
 - **Konfigürasyon okuma:** `app.Configuration["ShopSettings:Curency"]` ile anahtar okuma ve loglama gösterildi (anahtarda yazım hatası olduğundan değer boş gelir; doğrusu `Currency`).
+
+### Gün 3 – 14.12.2026
+
+**Konular:** Global hata yönetimi, SOLID (SRP ve OCP), katmanlı proje yapısı
+
+- **Proje düzeni:** API ve solution dosyası `ECommerce/` klasörüne taşındı. Solution'a `Demo.Solid`, `ECommerce.Application` ve `ECommerce.Domain` projeleri eklendi.
+- **Global hata yönetimi:** `ExceptionHandlingMiddleware` pipeline'ın en başına eklendi. `await next(...)` çağrısını `try/catch` içine alarak sonraki adımlarda fırlatılan hataları loglar ve `500` ile JSON mesajı döner; yanıt yazılmaya başlamışsa hatayı yeniden fırlatır. Denemek için `GET /api/shop/hata` endpoint'i eklendi.
+
+#### SRP (Single Responsibility Principle)
+
+> Her nesnenin yalnızca bir sorumluluğu olmalıdır; bir sınıfı değiştirmek için tek bir sebebiniz olmalı.
+
+**Örnek (`Demo.Solid/SRP.cs`):** `AddNewProductScreenBefore` ürün ekleme, e-posta gönderme ve ekran rengini değiştirme işlerini tek sınıfta topluyor. `After` versiyonunda veritabanı işi `DbOperations`, e-posta işi `MailSender` sınıfına devredildi.
+
+**ECommerce'te uygulanışı:** Ürün yönetimi üç projeye bölündü. Bağımlılık yönü `Api → Application → Domain` şeklindedir; `Domain` hiçbir projeye bağımlı değildir.
+
+| Sınıf | Katman | Sorumluluğu | Değişme sebebi |
+| --- | --- | --- | --- |
+| `Product` | Domain | Ürünün veri modeli | Ürün tanımının değişmesi |
+| `ProductService` | Application | Ürün işlemleri (listeleme, ekleme, `Id` ile bulma) | Ürün işlem kurallarının değişmesi |
+| `ProductsController` | Api | İsteği karşılamak, servise yönlendirmek, sonucu iletmek | HTTP sözleşmesinin değişmesi |
+
+Aynı yaklaşım middleware'lerde de görülür:
+
+| Middleware | Tek işi |
+| --- | --- |
+| `ExceptionHandlingMiddleware` | İşlenmeyen hataları yakalamak |
+| `LoggingMiddleware` | İstek ve yanıtı loglamak |
+| `RequestTimingMiddleware` | İstek süresini ölçmek |
+
+Bu sayede controller'ların içine `try/catch`, loglama veya süre ölçme kodu yazmak gerekmez.
+
+**Şu anki sınırlar:**
+
+- `ProductService` hem ürün işlemlerini yapıyor hem de veriyi (veritabanı yerine geçen sahte listeyi) tutup `Id` üretiyor.
+- `ProductsController` her istekte `new ProductService()` ile yeni bir servis oluşturuyor; liste her seferinde baştan kuruluyor. Bu yüzden `POST /api/products` yeni ürünü `Id = 4` ile döndürse de sonraki `GET` isteğinde bu ürün görünmez.
+
+#### OCP (Open/Closed Principle)
+
+> Bir nesne gelişime **açık**, değişime **kapalı** olmalıdır.
+
+`Demo.Solid/OCP.cs` içinde `OrderManagerBefore` indirimi `switch` ile hesaplar; her yeni kart tipinde bu sınıfın değişmesi gerekir. `OrderManagerAfter` ise hesabı soyut `CardType` sınıfından türeyen `Standard`, `Silver`, `Gold` ve `Premium` sınıflarına bırakır. Yeni kart tipi eklemek için yeni bir sınıf yazmak yeterlidir. `Program.cs` iki yaklaşımı 1000 birimlik sepet üzerinde çalıştırır: `Before` (Silver) 900, `After` (Premium) 800 sonucunu verir.
