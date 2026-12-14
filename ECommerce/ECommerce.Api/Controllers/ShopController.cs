@@ -33,5 +33,12 @@ namespace ECommerce.Api.Controllers
             //File
             return Ok(_option);
         }
+
+        [HttpGet("hata")]
+        public IActionResult Hata()
+        {
+            throw new Exception("Bu hata bilerek fırlatıldı. Bakalım ne olacak?");
+        }
+
     }
 }

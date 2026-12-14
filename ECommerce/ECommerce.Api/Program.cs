@@ -26,8 +26,8 @@ var app = builder.Build();
 // });
 
 app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<LoggingMiddleware>();
-
 //ikinci
 app.UseMiddleware<RequestTimingMiddleware>();
 
