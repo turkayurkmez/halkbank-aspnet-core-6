@@ -32,7 +32,7 @@ var discounted2 = orderManagerAfter.GetDiscountedTotal(1000);
 
 System.Console.WriteLine(discounted2);
 
-var rect = Geometry.GetRectangle();
+var rect = Geometry.GetRectangle(5);
 rect.GetArea();
 
 Console.WriteLine(rect.GetArea());
