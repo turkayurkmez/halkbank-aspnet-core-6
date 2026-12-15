@@ -2,6 +2,8 @@ using System.Diagnostics;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
+using ECommerce.Application.Notifications;
+using ECommerce.Application.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
@@ -10,6 +12,10 @@ builder.Services.AddControllers();
 builder.Services.AddScoped<DemoLifeTime>();
 
 builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
+
+builder.Services.AddSingleton<INotificationChannel, EmailChannel>();
+builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
+builder.Services.AddScoped<NotificationService>();
 
 var app = builder.Build();
 //request pipe-line (sırası) burada başlar:

@@ -3,10 +3,11 @@
 GET {{ECommerce.Api_HostAddress}}/api/products
 Accept: application/json
 
-###
+### Yeni ürün ekleme test:
 
 POST {{ECommerce.Api_HostAddress}}/api/products
 Content-Type: application/json
+
 {
     "name": "Ürün-D",
     "sku":"TST-004",
