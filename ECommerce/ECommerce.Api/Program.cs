@@ -17,6 +17,7 @@ builder.Services.AddSingleton<INotificationChannel, EmailChannel>();
 builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
 builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
 builder.Services.AddScoped<NotificationService>();
+builder.Services.AddSingleton<ProductService>();
 
 var app = builder.Build();
 //request pipe-line (sırası) burada başlar:

@@ -15,6 +15,12 @@ Console.WriteLine();
     (herhangi bir istisnai kod yazılmadan) yer değişebilir olmalıdır. 
     Mirasın tek kuralı budur. Alt sınıf, üst sınıfın davranışını değiştiremez.
 
+    Interface Segregation: Bir sınıf, bir interface'i implemente ediyorsa; O interface'den
+    aktarılan tüm üyeler de implemente edilmelidir. Eğer implementasyon zorunlu değilse bu 
+    üyeler ayrılmalıdır.
+
+    Dependency Inversion: Büyük bir sistem küçük sisteme bağımlı olmamalı. Bağımlılık dışarıdan aktarılmalı.
+    Bunun örneğini direkt ECommerce'de yapıyoruz.
 */
 
  Customer customer = new Customer();

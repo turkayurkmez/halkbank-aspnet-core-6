@@ -7,7 +7,7 @@ namespace ECommerce.Api.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    public class ProductsController(NotificationService notificationService) : ControllerBase
+    public class ProductsController(NotificationService notificationService, ProductService productService) : ControllerBase
     {
         //ProductsController nesnesinin sorumluluğu: 
         //Gelen istekleri karşılamak, 
@@ -17,17 +17,17 @@ namespace ECommerce.Api.Controllers
         [HttpGet]    
         public async Task<IActionResult> GetProducts()
         {
-            var service = new ProductService();
+            //var service = new ProductService();
             await Task.CompletedTask;
-            return Ok(service.GetProducts());
+            return Ok(productService.GetProducts());
         }
 
         [HttpPost]
         public async Task<IActionResult> AddProduct(Product product)
         {
-            var service = new ProductService();
+           // var service = new ProductService();
             await Task.CompletedTask;
-            service.AddProduct(product);
+            productService.AddProduct(product);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
             return Ok(product);
         }

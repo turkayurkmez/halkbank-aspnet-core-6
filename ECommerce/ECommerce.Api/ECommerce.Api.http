@@ -9,8 +9,8 @@ POST {{ECommerce.Api_HostAddress}}/api/products
 Content-Type: application/json
 
 {
-    "name": "Ürün-D",
-    "sku":"TST-004",
+    "name": "Ürün-E",
+    "sku":"TST-005",
     "price":100,
     "stock":10,
     "categoryId":1 
