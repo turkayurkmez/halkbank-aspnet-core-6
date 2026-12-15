@@ -11,6 +11,10 @@ Console.WriteLine();
 
     Open Closed: Bir nesne gelişime AÇIK, değişime KAPALI olmalıdır.
 
+    Liskov's Substution: Bir base class ile bir derived class birbirleriyle 
+    (herhangi bir istisnai kod yazılmadan) yer değişebilir olmalıdır. 
+    Mirasın tek kuralı budur. Alt sınıf, üst sınıfın davranışını değiştiremez.
+
 */
 
  Customer customer = new Customer();
@@ -27,3 +31,8 @@ OrderManagerAfter orderManagerAfter = new OrderManagerAfter{ Customer = customer
 var discounted2 = orderManagerAfter.GetDiscountedTotal(1000);
 
 System.Console.WriteLine(discounted2);
+
+var rect = Geometry.GetRectangle();
+rect.GetArea();
+
+Console.WriteLine(rect.GetArea());
