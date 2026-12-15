@@ -15,6 +15,7 @@ builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(
 
 builder.Services.AddSingleton<INotificationChannel, EmailChannel>();
 builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
+builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
 builder.Services.AddScoped<NotificationService>();
 
 var app = builder.Build();
