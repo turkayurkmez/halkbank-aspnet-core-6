@@ -13,11 +13,14 @@ builder.Services.AddScoped<DemoLifeTime>();
 
 builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
 
-builder.Services.AddSingleton<INotificationChannel, EmailChannel>();
-builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
+builder.Services.AddSingleton<INotificationChannel, EmailChannel>(); //Singleton: Yalnızca bir adet instance'i olan nesne.
+builder.Services.AddSingleton<INotificationChannel, SMSChannel>(); 
 builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
-builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<NotificationService>();//Her http isteği geldiğinde yeniden instance alınan, ama o istek boyunca 
+                                                  //aynı instance'ı kullanan nesne.
 builder.Services.AddSingleton<ProductService>();
+
+//builder.Services.AddTransient<HttpClient>(); Hem http isteğinde hem de her ihtiyaç duyulduğunda instance alınan nesne.
 
 var app = builder.Build();
 //request pipe-line (sırası) burada başlar:
