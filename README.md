@@ -8,6 +8,7 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 
 - .NET 10 (`net10.0`) / ASP.NET Core Web API
 - Controller tabanlı API + Minimal API endpoint'leri
+- Dependency Injection (Singleton / Scoped / Transient)
 - Dev Container (`.devcontainer`)
 
 ## Proje Yapısı
@@ -25,7 +26,9 @@ ECommerce/
     Properties/launchSettings.json
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
-    Services/ProductService.cs
+    Contracts/                   # IRepository<T>, IProductRepository (henüz implemente edilmedi)
+    Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
+    Services/                    # ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Domain/              # Domain katmanı
     Entities/Product.cs
@@ -34,6 +37,9 @@ Demo.Solid/                      # SOLID örnekleri (console uygulaması)
   Program.cs
   SRP.cs                         # Single Responsibility
   OCP.cs                         # Open/Closed
+  LSP.cs                         # Liskov Substitution
+  ISP.cs                         # Interface Segregation
+DILifeTime.POC/                  # DI yaşam sürelerini gösteren MVC denemesi (solution dışında)
 ```
 
 ## Çalıştırma
@@ -43,6 +49,7 @@ Komutlar repo kök dizininden çalıştırılır:
 ```bash
 dotnet run --project ECommerce/ECommerce.Api   # API (http profili: http://localhost:5020)
 dotnet run --project Demo.Solid                # SOLID örnekleri
+dotnet run --project DILifeTime.POC            # DI yaşam süresi denemesi
 ```
 
 Test için:
@@ -51,7 +58,8 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi
-- `POST /api/products` → gönderilen ürüne `Id` atayıp geri döner (kalıcı değildir, bkz. Gün 3)
+- `POST /api/products` → ürüne `Id` atar, listeye ekler ve tüm bildirim kanallarından haber verir (bkz. Gün 4)
+
 
 ---
 
@@ -115,7 +123,7 @@ Aynı yaklaşım middleware'lerde de görülür:
 
 Bu sayede controller'ların içine `try/catch`, loglama veya süre ölçme kodu yazmak gerekmez.
 
-**Şu anki sınırlar:**
+**Gün 3 sonundaki sınırlar** (ikinci madde Gün 4'te giderildi):
 
 - `ProductService` hem ürün işlemlerini yapıyor hem de veriyi (veritabanı yerine geçen sahte listeyi) tutup `Id` üretiyor.
 - `ProductsController` her istekte `new ProductService()` ile yeni bir servis oluşturuyor; liste her seferinde baştan kuruluyor. Bu yüzden `POST /api/products` yeni ürünü `Id = 4` ile döndürse de sonraki `GET` isteğinde bu ürün görünmez.
@@ -125,3 +133,58 @@ Bu sayede controller'ların içine `try/catch`, loglama veya süre ölçme kodu 
 > Bir nesne gelişime **açık**, değişime **kapalı** olmalıdır.
 
 `Demo.Solid/OCP.cs` içinde `OrderManagerBefore` indirimi `switch` ile hesaplar; her yeni kart tipinde bu sınıfın değişmesi gerekir. `OrderManagerAfter` ise hesabı soyut `CardType` sınıfından türeyen `Standard`, `Silver`, `Gold` ve `Premium` sınıflarına bırakır. Yeni kart tipi eklemek için yeni bir sınıf yazmak yeterlidir. `Program.cs` iki yaklaşımı 1000 birimlik sepet üzerinde çalıştırır: `Before` (Silver) 900, `After` (Premium) 800 sonucunu verir.
+
+### Gün 4 – 15.12.2026
+
+**Konular:** LSP, ISP, DIP, bildirim sistemi (OCP'nin uygulaması), DI yaşam süreleri
+
+#### ECommerce'e eklenenler
+
+- **Bildirim sistemi:** `ECommerce.Application/Notifications` altına `INotificationChannel` arayüzü (`Name`, `SendAsync(to, message)`) ve üç kanal eklendi: `EmailChannel`, `SMSChannel`, `WhatsAppChannel`. Şimdilik gönderim yerine log yazarlar. `NotificationService`, kayıtlı tüm kanalları `IEnumerable<INotificationChannel>` olarak alır ve sırayla çağırır. Bunun için `ECommerce.Application` projesine `Microsoft.Extensions.Logging` paketi eklendi.
+- **ProductsController:** `NotificationService` ve `ProductService` constructor'dan enjekte edilir. `POST /api/products` ürünü ekledikten sonra `"yeni ürün eklendi"` bildirimini gönderir.
+- **Singleton `ProductService`:** `Program.cs`'te `AddSingleton<ProductService>()` olarak kaydedildi. Gün 3'teki "her istekte `new ProductService()`" sorunu giderildi; `POST` ile eklenen ürün sonraki `GET`'te de görünür (uygulama yeniden başlayana kadar).
+- **Repository sözleşmeleri:** `Contracts/IRepository<T>` (`GetByIdAsync`, `ListAsync`, `AddAsync`, `Update`, `Remove`) ve onu genişleten `IProductRepository` (ada, fiyat aralığına ve kategoriye göre arama) eklendi. Henüz implementasyonu ve DI kaydı yoktur.
+- **`.http` dosyası:** `GET /api/products` ve örnek `POST` isteği eklendi.
+
+#### SOLID prensiplerinin ECommerce'teki karşılığı
+
+| Prensip | Demo (`Demo.Solid`) | ECommerce'te uygulanışı |
+| --- | --- | --- |
+| **OCP** | `OCP.cs` (Gün 3) | `INotificationChannel`: yeni kanal (ör. `WhatsAppChannel`) eklemek için `NotificationService` değişmez; yeni sınıf yazılıp `Program.cs`'te kaydedilir. |
+| **LSP** | `LSP.cs` | Doğrudan karşılığı yok; demo örneği. |
+| **ISP** | `ISP.cs` | `IRepository<T>` genel işlemleri, `IProductRepository` yalnızca ürüne özgü aramaları taşır. |
+| **DIP** | `Program.cs` yorumu | `ProductsController` somut sınıfı `new` ile üretmez, bağımlılıkları constructor'dan alır. `NotificationService` somut kanallara değil `INotificationChannel`'a bağlıdır. |
+
+#### LSP (Liskov Substitution Principle)
+
+> Alt sınıf, üst sınıfın yerine (özel bir kod yazmadan) kullanılabilmeli ve onun davranışını değiştirmemelidir.
+
+`LSP.cs`'te `Square`, `Rectangle`'dan türetilirse `Width` ve `Height` birbirine bağlanır (yorum satırlarındaki override'lar); `Rectangle` bekleyen kodun varsayımı bozulur. Çözüm olarak miras kaldırıldı: `Rectangle` ve `Square` ayrı sınıflardır ve ortak `IArea` arayüzünü (`GetArea()`) uygularlar. `Geometry.GetRectangle(unit1, unit2?)` tek ölçü verilirse `Square`, iki ölçü verilirse `Rectangle` döndürür. `Program.cs` `GetRectangle(5)` ile 25 alanını yazdırır.
+
+#### ISP (Interface Segregation Principle)
+
+> Bir sınıf, implemente ettiği arayüzün tüm üyelerini gerçekten kullanabilmelidir. Zorunlu olmayan üyeler ayrı arayüze alınmalıdır.
+
+`ISP.cs`'te matematik işlemleri `IMath` (`Sum`, `Multiply`, `Divide`) ve `IAdvMath` (`Pow`, `Cos`) olarak bölündü. `SimpleMath` yalnızca `IMath`'i, `ComplexMath` ikisini birden uygular. **Not:** Metotların çoğu hâlâ `NotImplementedException` fırlatıyor; örnek henüz tamamlanmadı. `Divide` `SimpleMath`'te de implemente edilmemiş.
+
+#### DIP (Dependency Inversion Principle)
+
+> Üst seviye modüller alt seviye modüllere bağımlı olmamalı; bağımlılıklar dışarıdan (arayüz üzerinden) verilmelidir.
+
+`Demo.Solid/Program.cs` yorumunda bu prensibin ECommerce'te uygulandığı belirtilir. `ProductsController` ve `NotificationService` bağımlılıklarını constructor'dan alır; hangi somut sınıfın verileceğine `Program.cs`'teki DI kayıtları karar verir. `ProductService` ve `IProductRepository` arasındaki bağ henüz kurulmadı; `ProductService` hâlâ kendi sahte listesini tutuyor.
+
+#### DI yaşam süreleri
+
+`Program.cs`'e yaşam sürelerini açıklayan yorumlar eklendi:
+
+| Yaşam süresi | Anlamı | Projedeki kullanım |
+| --- | --- | --- |
+| Singleton | Uygulama boyunca tek instance | Bildirim kanalları, `ProductService` |
+| Scoped | Her HTTP isteği için bir instance | `NotificationService`, `DemoLifeTime` |
+| Transient | Her ihtiyaçta yeni instance | (yorum satırında `HttpClient` örneği) |
+
+Farkı gözle görmek için ayrı bir **`DILifeTime.POC`** MVC projesi eklendi (solution'a dahil değildir). `ISingleton`, `IScoped` ve `ITransient` her biri oluşturulurken bir `Guid` üretir. `HomeController` bunları hem doğrudan hem de `GuidService` üzerinden gösterir; sayfa yenilendiğinde Singleton `Guid`'i sabit kalır, Scoped isteğe göre, Transient ise her kullanımda değişir. Commit'e `wwwroot/lib` altındaki Bootstrap ve jQuery dosyaları da girdiği için büyük görünür.
+
+**Bilinen noktalar:**
+
+- `ProductService` singleton olduğundan `List<Product>` eşzamanlı isteklerde thread-safe değildir.
