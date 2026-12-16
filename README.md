@@ -9,13 +9,15 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - .NET 10 (`net10.0`) / ASP.NET Core Web API
 - Controller tabanlı API + Minimal API endpoint'leri
 - Dependency Injection (Singleton / Scoped / Transient)
+- Entity Framework Core 10 (Code First, Migrations) + SQLite
+- Model doğrulama (Data Annotations)
 - Dev Container (`.devcontainer`)
 
 ## Proje Yapısı
 
 ```text
 ECommerce/
-  ECommerce.slnx                 # Solution dosyası (dört projeyi içerir)
+  ECommerce.slnx                 # Solution dosyası (dört projeyi içerir; Infrastructure henüz ekli değil)
   ECommerce.Api/                 # Sunum katmanı: Web API
     Program.cs                   # Servis kayıtları, middleware pipeline
     Controllers/                 # ShopController, ProductsController
@@ -31,7 +33,11 @@ ECommerce/
     Services/                    # ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Domain/              # Domain katmanı
-    Entities/Product.cs
+    Entities/                    # Product, Category, Customer, Order, OrderItem
+    Class1.cs                    # Şablondan kalan boş sınıf
+  ECommerce.Infrastructure/      # Altyapı katmanı: veri erişimi (slnx dışında)
+    Data/AppDbContext.cs         # EF Core DbContext ve Fluent API ayarları
+    Migrations/                  # init migration'ı ve model snapshot
     Class1.cs                    # Şablondan kalan boş sınıf
 Demo.Solid/                      # SOLID örnekleri (console uygulaması)
   Program.cs
@@ -39,6 +45,7 @@ Demo.Solid/                      # SOLID örnekleri (console uygulaması)
   OCP.cs                         # Open/Closed
   LSP.cs                         # Liskov Substitution
   ISP.cs                         # Interface Segregation
+dotnet-tools.json                # Yerel araçlar (dotnet-ef)
 DILifeTime.POC/                  # DI yaşam sürelerini gösteren MVC denemesi (solution dışında)
 ```
 
@@ -58,7 +65,7 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi
-- `POST /api/products` → ürüne `Id` atar, listeye ekler ve tüm bildirim kanallarından haber verir (bkz. Gün 4)
+- `POST /api/products` → ürünü doğrular (geçersizse `400`), `Id` atar, listeye ekler ve tüm bildirim kanallarından haber verir (bkz. Gün 4 ve 5)
 
 
 ---
@@ -188,3 +195,51 @@ Farkı gözle görmek için ayrı bir **`DILifeTime.POC`** MVC projesi eklendi (
 **Bilinen noktalar:**
 
 - `ProductService` singleton olduğundan `List<Product>` eşzamanlı isteklerde thread-safe değildir.
+
+### Gün 5 – 16.12.2026
+
+**Konular:** Domain modeli ve ilişkiler, model doğrulama, Infrastructure katmanı, Entity Framework Core (Code First, Fluent API, Migrations)
+
+#### Domain entity'leri
+
+`Product`'ın yanına `Category`, `Customer`, `Order` ve `OrderItem` eklendi.
+
+| İlişki | Türü | Nasıl kuruldu |
+| --- | --- | --- |
+| `Category` → `Product` | 1 - çok | Navigation property'ler (`Category.Products`, `Product.Category`) ve `CategoryId`; EF Core konvansiyonla tanır |
+| `Customer` → `Order` | 1 - çok | Navigation property'ler (`Customer.Orders`, `Order.Customer`) ve `CustomerId`; konvansiyon |
+| `Order` → `OrderItem` | 1 - çok | Fluent API: `HasMany(...).WithOne().HasForeignKey(...).OnDelete(Cascade)` |
+
+`Order.CalculateTotal()` kalemlerin `UnitPrice * Quantity` toplamını hesaplar; iş kuralı entity'nin içinde durur.
+
+#### Model doğrulama (Validation)
+
+`Product.Name` alanına `[Required]`, `[MaxLength(200)]` ve `[MinLength(2)]` Data Annotations'ları Türkçe hata mesajlarıyla eklendi. `ProductsController.AddProduct` içine `ModelState.IsValid` kontrolü yazıldı. `.http` dosyasındaki örnek istekte ürün adı `"A"` yapıldı; bu istek `MinLength` kuralına takılır ve `400` döner.
+
+#### Infrastructure katmanı ve EF Core
+
+Veri erişimi için `ECommerce.Infrastructure` projesi eklendi (`Microsoft.EntityFrameworkCore.Sqlite`). Referans yönü `Api → Infrastructure → Domain` şeklindedir; `Application` bu projeye bağımlı değildir.
+
+- **`AppDbContext`:** `DbContextOptions<AppDbContext>` alan bir primary constructor'ı ve beş entity için `DbSet` tanımları vardır. İki soruya cevap verir: veritabanı nerede, hangi tablolar var ve nasıl ilişkili?
+- **Bağlantı cümlesi:** `appsettings.json` içindeki `ConnectionStrings:Default` (`Data Source=ecommerce.db`) okunur ve `builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(connectionString))` ile verilir. Bağlantı cümlesini `OnConfiguring` içinde koda gömmenin güvenlik açığı olduğu yorum satırlarıyla gösterildi.
+- **Data Annotations ve Fluent API:** EF Core, entity'lerdeki annotation'ları şemaya da yansıtır; ancak bunların asıl amacı doğrulamadır. Veritabanı kuralları `OnModelCreating` içinde Fluent API ile yazıldı.
+
+| Kolon | Kural | Kaynağı |
+| --- | --- | --- |
+| `Products.Name` | zorunlu, en fazla 200 | Data Annotations |
+| `Products.Sku` | zorunlu, en fazla 50 | Fluent API |
+| `Products.Price` | `decimal(8,2)` | Fluent API |
+| `Categories.Name` | zorunlu, en fazla 100 | Fluent API |
+
+`[MinLength(2)]` migration'a yansımaz; yalnızca istek doğrulanırken çalışır.
+
+- **Migrations:** `dotnet-ef` aracı `dotnet-tools.json` ile yerel araç olarak (10.0.16) eklendi; `ECommerce.Api` projesine `Microsoft.EntityFrameworkCore.Design` paketi kuruldu. `init` migration'ı `Categories`, `Customers`, `Products`, `Orders` ve `OrderItems` tablolarını oluşturur; `ecommerce.db` dosyası da commit'e dahildir.
+
+**Bilinen noktalar:**
+
+- `AppDbContext` DI'a kayıtlı ama henüz hiçbir sınıf kullanmıyor. `ProductService` hâlâ bellekteki sahte listeyle çalışıyor; `IProductRepository` implemente edilmedi.
+- Controller `[ApiController]` ile işaretli olduğundan geçersiz model için `400` cevabı action çalışmadan otomatik üretilir; elle yazılan `ModelState.IsValid` kontrolüne sıra gelmez.
+- `OrderItem.ProductId` için foreign key yoktur; `OrderItem.Order` ve `OrderItem.Product` navigation property'leri yorum satırındadır.
+- `OrderItems.UnitPrice` için `Price` gibi bir kolon tipi tanımlanmadı. SQLite `decimal(8,2)` hassasiyetini de kendisi zorlamaz.
+- `Order.CalculateTotal()`, `OrderItems` yüklenmemişse (`null`) hata fırlatır.
+- `ECommerce.Infrastructure` henüz `ECommerce.slnx` dosyasına eklenmedi; `Api` referansı üzerinden derlenir.
