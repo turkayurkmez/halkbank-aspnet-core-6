@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace ECommerce.Domain.Entities;
 
@@ -6,6 +7,10 @@ namespace ECommerce.Domain.Entities;
 public class Product
 {
    public int Id { get; set; }
+   
+   [Required(ErrorMessage = "Bu alan zorunludur")]
+   [MaxLength(200,ErrorMessage ="En fazla 200 karakter olabilir.")]
+   [MinLength(2, ErrorMessage ="En az iki karekter")]
    public string Name { get; set; } = string.Empty;
    public string Sku { get; set; } = string.Empty;
    public decimal Price { get; set; }

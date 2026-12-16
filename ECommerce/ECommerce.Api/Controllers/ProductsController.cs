@@ -26,6 +26,10 @@ namespace ECommerce.Api.Controllers
         public async Task<IActionResult> AddProduct(Product product)
         {
            // var service = new ProductService();
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
             await Task.CompletedTask;
             productService.AddProduct(product);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
