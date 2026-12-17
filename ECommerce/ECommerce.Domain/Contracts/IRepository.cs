@@ -1,6 +1,6 @@
 using System;
 
-namespace ECommerce.Application.Contracts;
+namespace ECommerce.Domain.Contracts;
 
 public interface IRepository<T> where T:class, new()
 {
