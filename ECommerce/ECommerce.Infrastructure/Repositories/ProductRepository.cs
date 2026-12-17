@@ -26,7 +26,8 @@ public class ProductRepository(AppDbContext context) : IProductRepository
 
     public async Task<IReadOnlyList<Product>> ListAsync()
     {
-        return await context.Products.ToListAsync();
+       
+        return await context.Products.AsNoTracking().ToListAsync();
     }
 
     public void Remove(Product enitty)
