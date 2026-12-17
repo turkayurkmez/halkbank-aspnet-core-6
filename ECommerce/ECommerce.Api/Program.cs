@@ -8,12 +8,15 @@ using ECommerce.Domain.Contracts;
 using ECommerce.Infrastructure.Data;
 using ECommerce.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
 
 builder.Services.AddControllers();
+builder.Services.AddOpenApi();
 builder.Services.AddScoped<DemoLifeTime>();
+
 
 builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
 
@@ -50,6 +53,9 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await DataSeeder.SeedAsync(db);
+
+    app.MapOpenApi();
+    app.MapScalarApiReference(config=>config.Theme  = ScalarTheme.BluePlanet);
 }
 
 app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");
