@@ -4,7 +4,9 @@ using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
 using ECommerce.Application.Notifications;
 using ECommerce.Application.Services;
+using ECommerce.Domain.Contracts;
 using ECommerce.Infrastructure.Data;
+using ECommerce.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,7 +22,8 @@ builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
 builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
 builder.Services.AddScoped<NotificationService>();//Her http isteği geldiğinde yeniden instance alınan, ama o istek boyunca 
                                                   //aynı instance'ı kullanan nesne.
-builder.Services.AddSingleton<ProductService>();
+builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IProductRepository, ProductRepository>();
 
 var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));

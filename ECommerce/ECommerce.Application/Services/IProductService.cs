@@ -1,0 +1,10 @@
+using ECommerce.Domain.Entities;
+
+namespace ECommerce.Application.Services;
+
+public interface IProductService
+{
+    Task<Product> AddProductAsync(Product product);
+    Task<Product?> GetProductAsync(int id);
+    Task<List<Product>> GetProductsAsync();
+}
