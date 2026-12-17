@@ -11,6 +11,8 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Dependency Injection (Singleton / Scoped / Transient)
 - Entity Framework Core 10 (Code First, Migrations) + SQLite
 - Model doğrulama (Data Annotations)
+- Repository Pattern + Dependency Inversion (`IProductRepository` → `ProductRepository`)
+- OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
 ## Proje Yapısı
@@ -28,16 +30,17 @@ ECommerce/
     Properties/launchSettings.json
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
-    Contracts/                   # IRepository<T>, IProductRepository (henüz implemente edilmedi)
     Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
-    Services/                    # ProductService, NotificationService
+    Services/                    # IProductService, ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Domain/              # Domain katmanı
+    Contracts/                   # IRepository<T>, IProductRepository (Gün 6'da Application'dan taşındı)
     Entities/                    # Product, Category, Customer, Order, OrderItem
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Infrastructure/      # Altyapı katmanı: veri erişimi (slnx dışında)
-    Data/AppDbContext.cs         # EF Core DbContext ve Fluent API ayarları
-    Migrations/                  # init migration'ı ve model snapshot
+    Data/                        # AppDbContext (Fluent API), DataSeeder (başlangıç verisi)
+    Repositories/                # ProductRepository (EF Core ile IProductRepository)
+    Migrations/                  # init ve product_orderitem migration'ları, model snapshot
     Class1.cs                    # Şablondan kalan boş sınıf
 Demo.Solid/                      # SOLID örnekleri (console uygulaması)
   Program.cs
@@ -64,8 +67,9 @@ Test için:
 - `GET /ping` → `{ "message": "Uygulama ayakta!" }`
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
-- `GET /api/products` → ürün listesi
-- `POST /api/products` → ürünü doğrular (geçersizse `400`), `Id` atar, listeye ekler ve tüm bildirim kanallarından haber verir (bkz. Gün 4 ve 5)
+- `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
+- `POST /api/products` → ürünü doğrular (geçersizse `400`), veritabanına kaydeder ve tüm bildirim kanallarından haber verir (bkz. Gün 4, 5 ve 6)
+- `GET /scalar` ve `GET /openapi/v1.json` → API dokümantasyonu (yalnızca Development ortamında, bkz. Gün 6)
 
 
 ---
@@ -243,3 +247,70 @@ Veri erişimi için `ECommerce.Infrastructure` projesi eklendi (`Microsoft.Entit
 - `OrderItems.UnitPrice` için `Price` gibi bir kolon tipi tanımlanmadı. SQLite `decimal(8,2)` hassasiyetini de kendisi zorlamaz.
 - `Order.CalculateTotal()`, `OrderItems` yüklenmemişse (`null`) hata fırlatır.
 - `ECommerce.Infrastructure` henüz `ECommerce.slnx` dosyasına eklenmedi; `Api` referansı üzerinden derlenir.
+
+### Gün 6 – 17.12.2026
+
+**Konular:** Foreign key ve ikinci migration, seed data, Repository Pattern ve DIP'in tamamlanması, async servis katmanı, `AsNoTracking`, OpenAPI ve Scalar
+
+#### OrderItem → Product foreign key'i ve yeni migration
+
+Gün 5'te eksik bırakılan `OrderItem.ProductId` ilişkisi `AppDbContext.OnModelCreating` içinde Fluent API ile kuruldu:
+
+```csharp
+modelBuilder.Entity<OrderItem>().HasOne<Product>()
+                                .WithMany()
+                                .HasForeignKey(i => i.ProductId)
+                                .OnDelete(DeleteBehavior.Restrict);
+```
+
+- `HasOne<Product>().WithMany()`: navigation property tanımlamadan ilişkiyi yalnızca foreign key üzerinden kurar.
+- `DeleteBehavior.Restrict`: siparişte kullanılmış bir ürün silinemez. `Order → OrderItem` ilişkisindeki `Cascade`'in tersine, burada geçmiş siparişlerin bozulması engellenir.
+- `product_orderitem` migration'ı (`IX_OrderItems_ProductId` indeksi ve `FK_OrderItems_Products_ProductId` kısıtı) oluşturuldu. `Up` ve `Down` metotlarıyla geri alınabilir bir şema değişikliği olduğu görüldü.
+
+#### Seed data (`DataSeeder`)
+
+`ECommerce.Infrastructure/Data/DataSeeder.cs` ilk çalıştırmada veritabanını hazırlar:
+
+1. `Database.MigrateAsync()` bekleyen migration'ları uygular.
+2. Her tablo için `AnyAsync()` kontrolü yapılır; tablo boşsa başlangıç verisi eklenir. Böylece seed her çalıştırmada tekrar etmez.
+3. Önce kategoriler (Elektronik, Giyim, Kitap) kaydedilir. `SaveChangesAsync()` sonrası `Id`'ler oluştuğu için ürünler `CategoryId = electronics.Id` gibi bu değerlerle bağlanır; ardından 3 ürün ve 3 müşteri eklenir.
+
+`Program.cs`'te yalnızca **Development** ortamında, bir `scope` açılarak çağrılır (`DbContext` scoped olduğu için `app.Services` üzerinden doğrudan alınamaz). Kodun yorumunda `SaveChanges`'in *change tracking* mantığı da anlatılır: `DbSet`'lerdeki ekleme, güncelleme ve silme değişikliklerini izler ve veritabanına yazar.
+
+#### Repository Pattern ve DIP'in tamamlanması
+
+- **Sözleşmelerin taşınması:** `IRepository<T>` ve `IProductRepository`, `ECommerce.Application/Contracts`'tan `ECommerce.Domain/Contracts`'a taşındı (namespace `ECommerce.Domain.Contracts`). Sözleşme domain'e, uygulaması dış katmana ait olur; böylece `Infrastructure`, `Application`'a bağımlı olmadan arayüzü uygulayabilir.
+- **`ProductRepository`** (`ECommerce.Infrastructure/Repositories`): `AppDbContext`'i primary constructor ile alır. `AddAsync` (`Products.AddAsync` + `SaveChangesAsync`) ve `ListAsync` implemente edildi; diğer metotlar henüz `NotImplementedException` fırlatıyor.
+- **`IProductService`:** `ProductService` artık arayüz üzerinden kullanılır (`AddProductAsync`, `GetProductAsync`, `GetProductsAsync`). Sahte liste kaldırıldı (yorum satırına alındı); servis `IProductRepository`'yi constructor'dan alır. `Id` üretimi artık veritabanına aittir.
+- **`ProductsController`** artık somut `ProductService` yerine `IProductService`'e bağlıdır ve metotları `await` ile çağırır (gereksiz `await Task.CompletedTask` satırları silindi).
+
+Bağımlılık zinciri ve DI kayıtları:
+
+```text
+ProductsController → IProductService → IProductRepository → AppDbContext
+                      (ProductService)   (ProductRepository)
+```
+
+```csharp
+builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IProductRepository, ProductRepository>();
+```
+
+Kayıt, Gün 4'teki `AddSingleton<ProductService>()` yerine **Scoped** yapıldı; çünkü `AppDbContext` scoped'dır ve singleton bir servis scoped bağımlılığı tutamaz. Bu, Gün 4'teki "thread-safe olmayan `List<Product>`" sorununu da ortadan kaldırdı. Böylece Gün 4'teki DIP notu ("`ProductService` ile `IProductRepository` arasındaki bağ kurulmadı") kapandı.
+
+#### `AsNoTracking`
+
+`ListAsync` içinde `context.Products.AsNoTracking().ToListAsync()` kullanıldı. Yalnızca okunan (güncellenmeyecek) veriler için EF Core'un change tracker'a kayıt tutması gerekmez; bu da sorguyu daha hızlı ve hafif yapar.
+
+#### OpenAPI ve Scalar
+
+- `Scalar.AspNetCore` (3.5.2) paketi eklendi; `builder.Services.AddOpenApi()` ile OpenAPI belgesi üretilir.
+- Development ortamında `app.MapOpenApi()` (belge: `/openapi/v1.json`) ve `app.MapScalarApiReference(...)` (arayüz: `/scalar`, tema `BluePlanet`) eşlenir. Endpoint'ler tarayıcıdan denenebilir.
+
+**Bilinen noktalar:**
+
+- `ProductRepository`'de `GetByIdAsync`, `Update`, `Remove`, `SearchAsync` ve `GetProductsByCategory` henüz yazılmadı; bu yüzden `IProductService.GetProductAsync` çağrılırsa hata alınır.
+- `Program.cs`'teki `ShopSettings:Curency` yazım hatası sürüyor.
+- `DataSeeder`'da ürün ve müşteri ekleme tek bir `SaveChangesAsync` ile kaydedilir; müşteri bloğu ürün bloğundan bağımsız kontrol edilir.
+- `ecommerce.db` her çalıştırmada değiştiği için commit'lerde ikili dosya farkı olarak görünür.
+- `ECommerce.Infrastructure` hâlâ `ECommerce.slnx` dosyasında yok.
