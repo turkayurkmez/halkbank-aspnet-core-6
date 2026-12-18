@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
@@ -13,7 +14,8 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+                .AddJsonOptions(option => option.JsonSerializerOptions.ReferenceHandler= ReferenceHandler.IgnoreCycles);
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<DemoLifeTime>();
 

@@ -10,13 +10,16 @@ public class ProductRepository(AppDbContext context) : IProductRepository
 {
     public async Task AddAsync(Product entity)
     {
-       await context.Products.AddAsync(entity);
-       await context.SaveChangesAsync();
+        await context.Products.AddAsync(entity);
+        await context.SaveChangesAsync();
     }
 
-    public Task<Product?> GetByIdAsync(int id)
+    public async Task<Product?> GetByIdAsync(int id)
     {
-        throw new NotImplementedException();
+        //Eager Loading: Geliştirici istediğinde (Include ile) JOIN ilişkisi kuran pattern.
+        //Lazy Loading: Geliştirici istemese bile tüm navigation property'ler için JOIN ile sorgu çeker. Bu n + 1 sorununa sebep olacağından
+        //istenmeyen bir durumdur
+        return await context.Products.AsNoTracking().Include(p=>p.Category).FirstOrDefaultAsync(p => p.Id == id);
     }
 
     public Task<IReadOnlyList<Product>> GetProductsByCategory(int id)
@@ -26,7 +29,7 @@ public class ProductRepository(AppDbContext context) : IProductRepository
 
     public async Task<IReadOnlyList<Product>> ListAsync()
     {
-       
+
         return await context.Products.AsNoTracking().ToListAsync();
     }
 
