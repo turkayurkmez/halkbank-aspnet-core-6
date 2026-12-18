@@ -314,3 +314,88 @@ Kayıt, Gün 4'teki `AddSingleton<ProductService>()` yerine **Scoped** yapıldı
 - `DataSeeder`'da ürün ve müşteri ekleme tek bir `SaveChangesAsync` ile kaydedilir; müşteri bloğu ürün bloğundan bağımsız kontrol edilir.
 - `ecommerce.db` her çalıştırmada değiştiği için commit'lerde ikili dosya farkı olarak görünür.
 - `ECommerce.Infrastructure` hâlâ `ECommerce.slnx` dosyasında yok.
+
+### Gün 7 – 18.12.2026
+
+**Konular:** REST'e uygun `201 Created` yanıtı, `GET /api/products/{id}`, Eager Loading / Lazy Loading ve N+1 sorunu, çoklu `Include` / `ThenInclude`, JSON döngüsel referans ayarı, Generic Repository (`Repository<T>`), `IEntity` işaretleyici arayüzü, `Expression` ile filtreleme
+
+#### `GET /api/products/{id}` ve `CreatedAtAction`
+
+`ProductsController`'a tek ürün getiren `Get(int id)` action'ı eklendi:
+
+```csharp
+[HttpGet("{id:int}")]
+public async Task<IActionResult> Get(int id)
+{
+    var product = await productService.GetProductAsync(id);
+    if (product is null)
+        return NotFound(new { message = $"{id} id'li ürün bulunamadı" });
+    return Ok(product);
+}
+```
+
+- `{id:int}` **route constraint**'tir; `id` sayı değilse bu action eşleşmez.
+- Ürün yoksa `404 Not Found` döner (gövdede mesaj nesnesi ile).
+- `AddProduct` artık `Ok(product)` (200) yerine `CreatedAtAction(nameof(Get), new { id = product.Id }, product)` döndürür. Yanıt `201 Created` olur ve `Location` başlığına yeni kaynağın adresi (`.../api/products/8`) yazılır. İstemci, eklediği kaynağa nereden ulaşacağını bu başlıktan öğrenir.
+
+#### Eager Loading, Lazy Loading ve N+1
+
+`ProductRepository.GetByIdAsync` içinde kategoriyi de getirmek için `Include` kullanıldı:
+
+```csharp
+context.Products.AsNoTracking().Include(p => p.Category).FirstOrDefaultAsync(p => p.Id == id);
+```
+
+- **Eager Loading:** İlişkili veri, geliştirici `Include` ile istediğinde `JOIN` ile tek sorguda getirilir. Bu projede tercih edilen yöntemdir.
+- **Lazy Loading:** Navigation property'ye ilk erişildiğinde ayrı bir sorgu çalışır. Bir listedeki her kayıt için ayrı sorgu atılması **N+1 sorunu**na yol açar; bu yüzden istenmez ve projede açılmamıştır.
+
+#### Çoklu join: `OrderRepository`
+
+`ECommerce.Infrastructure/Repositories/OrderRepository.cs` içindeki `GetOrder(int id)` metodu, zincirleme join'in nasıl yazıldığını göstermek için eklendi (şu an hiçbir yerden çağrılmıyor ve DI'a kayıtlı değil):
+
+```csharp
+db.Orders.AsNoTracking()
+         .Include(o => o.OrderItems)      // Orders → OrderItems
+         .ThenInclude(i => i.Product)     // OrderItems → Products
+         .ThenInclude(p => p.Category)    // Products → Categories
+         .FirstOrDefault(o => o.Id == id);
+```
+
+`Include` ilk ilişkiyi, `ThenInclude` bir önceki ilişkinin içindeki bir sonrakini yükler. Bunun için `OrderItem.Product` navigation property'sinin yorumdan çıkarılması gerekti (`OrderItem.Order` hâlâ yorum satırında).
+
+#### Döngüsel referans ve JSON ayarı
+
+`Order → OrderItems → Product → Category → Products …` gibi ilişkilerde nesne grafiği kendine döner ve JSON serileştirme hata verir. `Program.cs`'te çözüm olarak:
+
+```csharp
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
+```
+
+`IgnoreCycles`, döngüye giren referansı `null` yazarak serileştirmeyi sürdürür.
+
+#### Generic Repository ve `IEntity`
+
+Her varlık için aynı CRUD kodunu yeniden yazmamak için ortak bir taban sınıf çıkarıldı:
+
+- **`IEntity`** (`ECommerce.Domain/Entities`): Gövdesi boş, yalnızca **işaretleyici (marker)** bir arayüzdür. `Product`, `Category`, `Customer`, `Order` ve `OrderItem` bunu uygular.
+- **`IRepository<T>`** kısıtı `where T : class, IEntity, new()` oldu; böylece yalnızca domain varlıkları için repository açılabilir.
+- **`Repository<T>`** (`Infrastructure/Repositories`): `AddAsync`, `GetByIdAsync` (`FindAsync`), `ListAsync`, `Update` ve `Remove` metotlarını bir kez yazar. `Db.Set<T>()` ile ilgili `DbSet`'e ulaşır; `Db` ve `Set` `protected` olduğundan türeyen sınıflar kullanabilir.
+- **`ProductRepository`**, `Repository<Product>`'tan türeyip `IProductRepository`'yi uygular. Artık yalnızca ürüne özgü metotları yazar: `GetProductsByCategory` (`Include` + `Where`), `SearchAsync(string name)` ve `SearchAsync(decimal min, decimal max)`. Gün 6'daki `NotImplementedException` fırlatan metotlar böylece dolmuş oldu.
+
+```text
+IRepository<T>  ←  Repository<T>  ←  ProductRepository  (+ IProductRepository)
+```
+
+#### `Expression<Func<T, bool>>` ile filtreleme
+
+`ListAsync(Expression<Func<T, bool>> predicate = null)` imzası filtreyi dışarıdan alır. `Func` yerine `Expression` kullanıldığı için EF Core koşulu C# kodu olarak bellekte değil, **SQL `WHERE` ifadesine çevirerek** veritabanında çalıştırır. `predicate` verilmezse tüm kayıtlar gelir. Örnek: `ListAsync(p => p.Price >= min && p.Price <= max)`.
+
+**Bilinen noktalar:**
+
+- `Repository<T>.GetByIdAsync` artık `FindAsync` kullanır; Gün 7'nin ilk commit'indeki `Include(p => p.Category)` kayboldu. Bu yüzden `GET /api/products/{id}` kategoriyi `null` döndürür.
+- `SearchAsync(string name)` içindeki `Name.Contains(name, StringComparison.OrdinalIgnoreCase)` EF Core tarafından SQL'e çevrilemeyebilir; çalışma anında hata verebilir. `EF.Functions.Like` ya da `ToLower().Contains(...)` düşünülmeli.
+- `ProductRepository.cs` içinde kullanılmayan `using ECommerce.Infrastructure.Migrations;` satırı var.
+- `Repository<T>.Update` ve `Remove` metotları senkron `SaveChanges` çağırır; `AddAsync` ise asenkrondur.
+- `OrderRepository` henüz arayüze bağlanmadı ve DI'a kaydedilmedi.
+- `IEntity` içinde `Id` tanımlı değil; `GetByIdAsync` bu yüzden `FindAsync`'e dayanır.
