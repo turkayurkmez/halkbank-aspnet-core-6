@@ -2,54 +2,38 @@ using System;
 using ECommerce.Domain.Contracts;
 using ECommerce.Domain.Entities;
 using ECommerce.Infrastructure.Data;
+using ECommerce.Infrastructure.Migrations;
 using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce.Infrastructure.Repositories;
 
-public class ProductRepository(AppDbContext context) : IProductRepository
+public class ProductRepository(AppDbContext context) : Repository<Product>(context), IProductRepository
 {
-    public async Task AddAsync(Product entity)
+ 
+    public async Task<IReadOnlyList<Product>> GetProductsByCategory(int id)
     {
-        await context.Products.AddAsync(entity);
-        await context.SaveChangesAsync();
-    }
 
-    public async Task<Product?> GetByIdAsync(int id)
-    {
         //Eager Loading: Geliştirici istediğinde (Include ile) JOIN ilişkisi kuran pattern.
         //Lazy Loading: Geliştirici istemese bile tüm navigation property'ler için JOIN ile sorgu çeker. Bu n + 1 sorununa sebep olacağından
         //istenmeyen bir durumdur
-        return await context.Products.AsNoTracking().Include(p=>p.Category).FirstOrDefaultAsync(p => p.Id == id);
+        return await context.Products.AsNoTracking()
+                                     .Include(p => p.Category)
+                                     .Where(p => p.CategoryId == id)
+                                     .ToListAsync();
     }
 
-    public Task<IReadOnlyList<Product>> GetProductsByCategory(int id)
+ 
+ 
+    public async Task<IReadOnlyList<Product>> SearchAsync(string name)
     {
-        throw new NotImplementedException();
+        return await ListAsync(p=>p.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<IReadOnlyList<Product>> ListAsync()
+    public async Task<IReadOnlyList<Product>> SearchAsync(decimal min, decimal max)
     {
-
-        return await context.Products.AsNoTracking().ToListAsync();
+        return await ListAsync(p=>p.Price >= min && p.Price <= max);
+        
     }
 
-    public void Remove(Product enitty)
-    {
-        throw new NotImplementedException();
-    }
-
-    public Task<IReadOnlyList<Product>> SearchAsync(string name)
-    {
-        throw new NotImplementedException();
-    }
-
-    public Task<IReadOnlyList<Product>> SearchAsync(decimal min, decimal max)
-    {
-        throw new NotImplementedException();
-    }
-
-    public void Update(Product entity)
-    {
-        throw new NotImplementedException();
-    }
+ 
 }

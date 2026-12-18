@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations;
 namespace ECommerce.Domain.Entities;
 
 //Veri modeli: Daha sonra db'de temsil edilecek her bir ürünün tanımı:
-public class Product
+public class Product : IEntity
 {
    public int Id { get; set; }
    

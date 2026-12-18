@@ -1,0 +1,46 @@
+using System;
+using System.Linq.Expressions;
+using ECommerce.Domain.Contracts;
+using ECommerce.Domain.Entities;
+using ECommerce.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace ECommerce.Infrastructure.Repositories;
+
+public class Repository<T>(AppDbContext db) : IRepository<T> where T : class, IEntity, new()
+{
+
+    protected AppDbContext Db { get; } = db;
+    protected DbSet<T> Set => Db.Set<T>();
+    public async Task AddAsync(T entity)
+    {
+        await Set.AddAsync(entity);
+        await Db.SaveChangesAsync();
+    }
+
+
+    public async Task<T?> GetByIdAsync(int id) => await Set.FindAsync(id);
+
+    public async Task<IReadOnlyList<T>> ListAsync(Expression<Func<T, bool>> predicate = null)
+    {
+        var query = Set.AsNoTracking();
+        if (predicate is not null)
+        {
+            query = query.Where(predicate);
+        }
+        return await query.ToListAsync();
+
+    }
+
+    public void Remove(T enitty)
+    {
+        Set.Remove(enitty);
+        Db.SaveChanges();
+    }
+
+    public void Update(T entity)
+    {
+        Set.Update(entity);
+        Db.SaveChanges();
+    }
+}

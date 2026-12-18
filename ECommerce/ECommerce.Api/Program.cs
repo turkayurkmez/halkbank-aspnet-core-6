@@ -28,7 +28,10 @@ builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
 builder.Services.AddScoped<NotificationService>();//Her http isteği geldiğinde yeniden instance alınan, ama o istek boyunca 
                                                   //aynı instance'ı kullanan nesne.
 builder.Services.AddScoped<IProductService, ProductService>();
+
+
 builder.Services.AddScoped<IProductRepository, ProductRepository>();
+
 
 var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));

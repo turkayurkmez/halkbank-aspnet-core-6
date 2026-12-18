@@ -2,7 +2,7 @@ using System;
 
 namespace ECommerce.Domain.Entities;
 
-public class Order
+public class Order : IEntity
 {
     public int Id { get; set; }
 
