@@ -30,7 +30,7 @@ builder.Services.AddScoped<NotificationService>();//Her http isteği geldiğinde
 builder.Services.AddScoped<IProductService, ProductService>();
 
 
-builder.Services.AddScoped<IProductRepository, ProductRepository>();
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 
 var connectionString = builder.Configuration.GetConnectionString("Default");

@@ -15,4 +15,6 @@ public interface IRepository<T> where T:class, IEntity, new()
    void Update(T entity);
    void Remove(T enitty);
 
+   Task<bool> IsExistAsync(int id);
+
 }

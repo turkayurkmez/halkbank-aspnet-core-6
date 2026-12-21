@@ -59,5 +59,15 @@ namespace ECommerce.Api.Controllers
             var updated =  await productService.UpdateAsync(product);
             return Ok(updated);
         }
+        [HttpDelete]
+        public async Task<IActionResult> Delete(int id)
+        {
+             var isDeleted = await productService.DeleteAsync(id);
+             if (isDeleted)
+             {
+                return NoContent();
+             }
+             return BadRequest();
+        }
     }
 }

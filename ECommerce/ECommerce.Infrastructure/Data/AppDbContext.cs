@@ -53,10 +53,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                                     .OnDelete(DeleteBehavior.Cascade);  
 
         //Fluent API:
-        modelBuilder.Entity<OrderItem>().HasOne<Product>()
-                                        .WithMany()
-                                        .HasForeignKey(i=>i.ProductId)
-                                        .OnDelete(DeleteBehavior.Restrict);
+        // modelBuilder.Entity<OrderItem>().HasOne<Product>()
+        //                                 .WithMany()
+        //                                 .HasForeignKey(i=>i.ProductId)
+        //                                 .OnDelete(DeleteBehavior.Restrict);
         //2. Nesneler arasındaki navigation property'ler sayesinde bu ilişkiler kurulabilir.
         
 

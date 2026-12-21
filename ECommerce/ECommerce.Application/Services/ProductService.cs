@@ -32,15 +32,20 @@ public class ProductService(IUnitOfWork uow) : IProductService
 
   public async Task<Product?> UpdateAsync(Product product)
   {
-      var existing = await uow.ProductRepository.GetByIdAsync(product.Id);
-      if (existing is null)
-      {
-        return null;
-      }
+    var existing = await uow.ProductRepository.IsExistAsync(product.Id);
+    if (!existing)
+    {
+      return null;
+    }
 
-      uow.ProductRepository.Update(product);
-      await uow.SaveChangesAsync();
-      return existing;
+    // existing.Name = product.Name;
+    // existing.CategoryId = product.CategoryId;
+    // existing.Price = product.Price;
+    // existing.Sku = product.Sku;
+    // existing.Stock = product.Stock;
+    uow.ProductRepository.Update(product);
+    await uow.SaveChangesAsync();
+    return product;
   }
 
   public async Task<bool> DeleteAsync(int id)
@@ -56,18 +61,20 @@ public class ProductService(IUnitOfWork uow) : IProductService
     return true;
   }
 
-    public async Task<IReadOnlyList<Product>> GetProductsByCategoryAsync(int id)
-    {
-        return await uow.ProductRepository.GetProductsByCategory(id);
-    }
+  public async Task<IReadOnlyList<Product>> GetProductsByCategoryAsync(int id)
+  {
+    return await uow.ProductRepository.GetProductsByCategory(id);
+  }
 
-    public async Task<IReadOnlyList<Product>> SearchAsync(string name)
-    {
-        return await uow.ProductRepository.SearchAsync(name);
-    }
+  public async Task<IReadOnlyList<Product>> SearchAsync(string name)
+  {
+    return await uow.ProductRepository.SearchAsync(name);
+  }
 
-    public async Task<IReadOnlyList<Product>> SearchAsync(decimal min, decimal max)
-    {
-        return await uow.ProductRepository.SearchAsync(min,max);
-    }
+  public async Task<IReadOnlyList<Product>> SearchAsync(decimal min, decimal max)
+  {
+    return await uow.ProductRepository.SearchAsync(min, max);
+  }
+
+ 
 }
