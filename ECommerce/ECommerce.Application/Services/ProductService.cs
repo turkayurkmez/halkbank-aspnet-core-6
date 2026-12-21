@@ -4,28 +4,70 @@ using ECommerce.Domain.Entities;
 
 namespace ECommerce.Application.Services;
 
-public class ProductService(IProductRepository productRepository) : IProductService
+public class ProductService(IUnitOfWork uow) : IProductService
 {
-    //Dikkat!! Sahte bir koleksiyon. Bunun db'den geleceğini hayal edin.
-    // private List<Product> products = [
-    //     new Product{ Id =1, Name="Ürün A", Price=100, Sku="TST-001", CategoryId=1, Stock=20},
-    //     new Product{ Id =2, Name="Ürün B", Price=150, Sku="TST-002", CategoryId=2, Stock=200},
-    //     new Product{ Id =3, Name="Ürün C", Price=200, Sku="TST-003", CategoryId=3, Stock=10}
+  //Dikkat!! Sahte bir koleksiyon. Bunun db'den geleceğini hayal edin.
+  // private List<Product> products = [
+  //     new Product{ Id =1, Name="Ürün A", Price=100, Sku="TST-001", CategoryId=1, Stock=20},
+  //     new Product{ Id =2, Name="Ürün B", Price=150, Sku="TST-002", CategoryId=2, Stock=200},
+  //     new Product{ Id =3, Name="Ürün C", Price=200, Sku="TST-003", CategoryId=3, Stock=10}
 
-    // ];
-    public async Task<Product> AddProductAsync(Product product)
+  // ];
+  public async Task<Product> AddProductAsync(Product product)
+  {
+    await uow.ProductRepository.AddAsync(product);
+    await uow.SaveChangesAsync();
+    return product;
+  }
+
+  public async Task<Product?> GetProductAsync(int id)
+  {
+    return await uow.ProductRepository.GetByIdAsync(id);
+  }
+
+  public async Task<List<Product>> GetProductsAsync()
+  {
+    return (await uow.ProductRepository.ListAsync()).ToList();
+  }
+
+  public async Task<Product?> UpdateAsync(Product product)
+  {
+      var existing = await uow.ProductRepository.GetByIdAsync(product.Id);
+      if (existing is null)
+      {
+        return null;
+      }
+
+      uow.ProductRepository.Update(product);
+      await uow.SaveChangesAsync();
+      return existing;
+  }
+
+  public async Task<bool> DeleteAsync(int id)
+  {
+    var existing = await uow.ProductRepository.GetByIdAsync(id);
+    if (existing is null)
     {
-        await productRepository.AddAsync(product);
-        return product;
+      return false;
     }
 
-    public async Task<Product?> GetProductAsync(int id)
+    uow.ProductRepository.Remove(existing);
+    await uow.SaveChangesAsync();
+    return true;
+  }
+
+    public async Task<IReadOnlyList<Product>> GetProductsByCategoryAsync(int id)
     {
-      return await productRepository.GetByIdAsync(id);
+        return await uow.ProductRepository.GetProductsByCategory(id);
     }
 
-    public async Task<List<Product>> GetProductsAsync()
+    public async Task<IReadOnlyList<Product>> SearchAsync(string name)
     {
-      return (await productRepository.ListAsync()).ToList();
+        return await uow.ProductRepository.SearchAsync(name);
+    }
+
+    public async Task<IReadOnlyList<Product>> SearchAsync(decimal min, decimal max)
+    {
+        return await uow.ProductRepository.SearchAsync(min,max);
     }
 }
