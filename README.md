@@ -10,8 +10,9 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Controller tabanlı API + Minimal API endpoint'leri
 - Dependency Injection (Singleton / Scoped / Transient)
 - Entity Framework Core 10 (Code First, Migrations) + SQLite
-- Model doğrulama (Data Annotations)
+- Model doğrulama (Data Annotations) + FluentValidation (`CreateProductRequestValidator`)
 - Repository Pattern + Dependency Inversion (`IProductRepository` → `ProductRepository`)
+- Generic Repository + Unit of Work (`IUnitOfWork` → `UnitOfWork`)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
@@ -31,15 +32,17 @@ ECommerce/
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
     Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
+    Requests/                    # CreateProductRequest (giriş DTO'su, record)
+    Validators/                  # CreateProductRequestValidator (FluentValidation)
     Services/                    # IProductService, ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Domain/              # Domain katmanı
-    Contracts/                   # IRepository<T>, IProductRepository (Gün 6'da Application'dan taşındı)
+    Contracts/                   # IRepository<T>, IProductRepository, IUnitOfWork
     Entities/                    # Product, Category, Customer, Order, OrderItem
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Infrastructure/      # Altyapı katmanı: veri erişimi (slnx dışında)
     Data/                        # AppDbContext (Fluent API), DataSeeder (başlangıç verisi)
-    Repositories/                # ProductRepository (EF Core ile IProductRepository)
+    Repositories/                # Repository<T>, ProductRepository, UnitOfWork
     Migrations/                  # init ve product_orderitem migration'ları, model snapshot
     Class1.cs                    # Şablondan kalan boş sınıf
 Demo.Solid/                      # SOLID örnekleri (console uygulaması)
@@ -399,3 +402,72 @@ IRepository<T>  ←  Repository<T>  ←  ProductRepository  (+ IProductRepositor
 - `Repository<T>.Update` ve `Remove` metotları senkron `SaveChanges` çağırır; `AddAsync` ise asenkrondur.
 - `OrderRepository` henüz arayüze bağlanmadı ve DI'a kaydedilmedi.
 - `IEntity` içinde `Id` tanımlı değil; `GetByIdAsync` bu yüzden `FindAsync`'e dayanır.
+
+### Gün 8 – 21.12.2026
+
+**Konular:** Unit of Work deseni, `SaveChanges`'in repository'den servise taşınması, `PUT` ile güncelleme, `IsExistAsync` ve `DELETE`, `IEntity.Id`, silme davranışı (`Cascade` / `Restrict`) ve yeni migration, DTO (`CreateProductRequest`), FluentValidation
+
+#### Unit of Work (`IUnitOfWork`)
+
+Önceki günlerde `Repository<T>` her `AddAsync`/`Update`/`Remove` çağrısında kendi `SaveChanges`'ini çalıştırıyordu. Bu, birden fazla repository'yi içeren bir işlemin tek bütün olarak kaydedilmesini engeller. Çözüm olarak:
+
+- `Repository<T>` içindeki `SaveChanges` çağrıları yorum satırına alındı; repository artık yalnızca değişikliği **izlemeye** alır.
+- `IUnitOfWork` (Domain) ve `UnitOfWork` (Infrastructure) eklendi. `ProductRepository`, `CategoryRepository`, `CustomerRepository` özelliklerini ve tek bir `SaveChangesAsync()` metodunu sunar.
+- Repository'ler `??=` ile **tembel (lazy)** oluşturulur ve hepsi aynı `AppDbContext` örneğini paylaşır; bu yüzden tek `SaveChangesAsync` hepsinin değişikliğini bir işlemde yazar.
+- `Program.cs`'te `IProductRepository` kaydı kaldırıldı, yerine `AddScoped<IUnitOfWork, UnitOfWork>()` geldi. `ProductService` artık `IUnitOfWork` alır ve kaydetmeyi kendisi çağırır.
+
+```text
+ProductService → IUnitOfWork → (ProductRepository, Repository<Category>, Repository<Customer>) → AppDbContext
+```
+
+`ProductService`'e ürüne göre kategori listeleme, ada göre ve fiyat aralığına göre arama metotları da eklendi (repository'deki metotlara yönlendirir).
+
+#### Güncelleme: `PUT /api/products`
+
+`UpdateProduct(int id, Product product)` action'ı eklendi. Route'tan gelen `id` ile gövdedeki `product.Id` farklıysa `400 Bad Request` döner. `ProductService.UpdateAsync`, kaydın var olup olmadığını kontrol eder; yoksa `null` döner, varsa `Update` + `SaveChangesAsync` çalıştırır.
+
+#### Varlık kontrolü ve silme: `DELETE /api/products`
+
+- `IEntity` artık `int Id { get; set; }` içerir (Gün 7'de boş işaretleyiciydi). Böylece genel kodda `Id` kullanılabilir.
+- `IRepository<T>`'ye `IsExistAsync(int id)` eklendi; `Repository<T>` içinde `Set.AnyAsync(x => x.Id == id)` ile yazıldı. Tüm kaydı çekmeden yalnızca var/yok bilgisini almak için `Any` kullanılır.
+- `Delete(int id)` action'ı: kayıt silindiyse `204 No Content`, bulunamadıysa `400 Bad Request` döner.
+
+#### Silme davranışı ve migration
+
+`OrderItem → Product` ilişkisindeki Fluent API yapılandırması (`OnDelete(DeleteBehavior.Restrict)`) yorum satırına alındı. EF Core ilişkiyi convention ile bulur ve zorunlu dış anahtarda varsayılan olarak `Cascade` kullanır. `what_is` adlı yeni migration `FK_OrderItems_Products_ProductId` kısıtını `Restrict`'ten `Cascade`'e çevirir. `OrderItem.Product` navigation property'si de nullable (`Product?`) yapıldı.
+
+- **Restrict:** Siparişte kullanılan ürünün silinmesi engellenir.
+- **Cascade:** Ürün silinince ilgili sipariş satırları da silinir.
+
+#### DTO ve FluentValidation
+
+`POST` artık doğrudan `Product` entity'sini değil `CreateProductRequest` record'unu alır:
+
+```csharp
+public record CreateProductRequest(string Name, string Sku, decimal Price, int Stock, int CategoryId);
+```
+
+Entity'yi dışa açmak istemci tarafından `Id` gibi alanların ayarlanmasına yol açar (over-posting); DTO yalnızca istemcinin göndermesi gereken alanları taşır. `ProductService.AddProductAsync` bu isteği `Product`'a dönüştürür.
+
+Doğrulama `CreateProductRequestValidator : AbstractValidator<CreateProductRequest>` ile yapılır:
+
+| Alan | Kural |
+|---|---|
+| `Name` | Boş olamaz, 2–200 karakter |
+| `Price` | 0'dan büyük |
+| `Stock` | Negatif olamaz |
+
+- `AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>()` ile assembly'deki tüm validator'lar DI'a kaydedilir.
+- Controller `IValidator<CreateProductRequest>` alır ve `ValidateAsync` çağırır; geçersizse `{ Ozellik, Hata }` listesiyle `400` döner. Data Annotations'a göre kurallar entity'den ayrılır ve koşullu/karmaşık kural yazmak kolaylaşır.
+- `AddProduct` artık servisin döndürdüğü kayıtla `CreatedAtAction` çağırır.
+
+**Bilinen noktalar:**
+
+- `[HttpPut]` ve `[HttpDelete]` route şablonu içermez; `id` query string'den gelir (`PUT /api/products?id=5`). `{id:int}` kullanılabilir.
+- `Delete` bulunamayan kayıt için `404` yerine `400` döndürür.
+- `UpdateProduct` hâlâ `Product` entity'sini alır; bulunamazsa `UpdateAsync` `null` döner ama controller yine `200 OK` yazar. Update için de DTO + validator düşünülmeli.
+- `Sku` için doğrulama kuralı yok (örnek istekte boş `sku` geçer); `CategoryId`'nin var olup olmadığı da kontrol edilmiyor.
+- `what_is` migration adı içeriği anlatmıyor; ve `Cascade`, sipariş geçmişini sessizce silebilir. Gerçek projede `Restrict` tercih edilir.
+- `UnitOfWork.SaveChangesAsync` içindeki `catch`, aynı istisnayı yeniden oluşturup fırlatır; orijinal stack trace kaybolur. `throw;` yeterlidir.
+- `IUnitOfWork` içinde `OrderRepository` yok.
+- `ecommerce.db` dosyası git'e dahil ve her çalıştırmada değişiyor.
