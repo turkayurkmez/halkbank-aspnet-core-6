@@ -1,0 +1,15 @@
+using System;
+using System.ComponentModel.DataAnnotations;
+
+namespace ECommerce.Application.Requests;
+
+/*
+  {
+  "name": "aa",
+  "sku": "",
+  "price": 1,
+  "stock": 1,
+  "categoryId": 1
+  }
+*/
+public record CreateProductRequest(string Name, string Sku, decimal Price, int Stock, int CategoryId);

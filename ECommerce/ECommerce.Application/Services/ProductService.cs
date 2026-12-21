@@ -1,4 +1,5 @@
 using System;
+using ECommerce.Application.Requests;
 using ECommerce.Domain.Contracts;
 using ECommerce.Domain.Entities;
 
@@ -13,8 +14,18 @@ public class ProductService(IUnitOfWork uow) : IProductService
   //     new Product{ Id =3, Name="Ürün C", Price=200, Sku="TST-003", CategoryId=3, Stock=10}
 
   // ];
-  public async Task<Product> AddProductAsync(Product product)
+  public async Task<Product> AddProductAsync(CreateProductRequest productRequest)
   {
+
+    var product = new Product
+    {
+      Name = productRequest.Name,
+      CategoryId = productRequest.CategoryId,
+      Price = productRequest.Price,
+      Sku = productRequest.Sku,
+      Stock = productRequest.Stock
+
+    };
     await uow.ProductRepository.AddAsync(product);
     await uow.SaveChangesAsync();
     return product;
@@ -76,5 +87,5 @@ public class ProductService(IUnitOfWork uow) : IProductService
     return await uow.ProductRepository.SearchAsync(min, max);
   }
 
- 
+
 }

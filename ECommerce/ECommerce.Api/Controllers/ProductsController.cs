@@ -1,5 +1,7 @@
+using ECommerce.Application.Requests;
 using ECommerce.Application.Services;
 using ECommerce.Domain.Entities;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,7 +9,10 @@ namespace ECommerce.Api.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    public class ProductsController(NotificationService notificationService, IProductService productService) : ControllerBase
+    public class ProductsController(
+     NotificationService notificationService,
+     IProductService productService,
+     IValidator<CreateProductRequest> validator) : ControllerBase
     {
         //ProductsController nesnesinin sorumluluğu: 
         //Gelen istekleri karşılamak, 
@@ -29,23 +34,24 @@ namespace ECommerce.Api.Controllers
             var product = await productService.GetProductAsync(id);
             if (product is null)
             {
-                return NotFound(new {message=$"{id} id'li ürün bulunamadı"});
+                return NotFound(new { message = $"{id} id'li ürün bulunamadı" });
             }
             return Ok(product);
         }
 
         [HttpPost]
-        public async Task<IActionResult> AddProduct(Product product)
+        public async Task<IActionResult> AddProduct(CreateProductRequest productRequest)
         {
             // var service = new ProductService();
-            if (!ModelState.IsValid)
+            var validation = await  validator.ValidateAsync(productRequest);
+            if (!validation.IsValid)
             {
-                return BadRequest(ModelState);
+                return BadRequest(validation.Errors.Select(e=>new{ Ozellik = e.PropertyName, Hata=e.ErrorMessage }));
             }
-            await productService.AddProductAsync(product);
+            var created = await productService.AddProductAsync(productRequest);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
             //yanıtın location özelliğinde: http://adres/api/products/8 adresi oluştur ve gönder:
-            return CreatedAtAction(nameof(Get), routeValues: new { id = product.Id }, value: product);
+            return CreatedAtAction(nameof(Get), routeValues: new { id = created.Id }, value: created);
         }
 
         [HttpPut]
@@ -53,21 +59,21 @@ namespace ECommerce.Api.Controllers
         {
             if (id != product.Id)
             {
-                return BadRequest(new {message="güncellemek istediğiniz id ile gönderdiğiniz ürün id'si farklı!"});
+                return BadRequest(new { message = "güncellemek istediğiniz id ile gönderdiğiniz ürün id'si farklı!" });
             }
-            
-            var updated =  await productService.UpdateAsync(product);
+
+            var updated = await productService.UpdateAsync(product);
             return Ok(updated);
         }
         [HttpDelete]
         public async Task<IActionResult> Delete(int id)
         {
-             var isDeleted = await productService.DeleteAsync(id);
-             if (isDeleted)
-             {
+            var isDeleted = await productService.DeleteAsync(id);
+            if (isDeleted)
+            {
                 return NoContent();
-             }
-             return BadRequest();
+            }
+            return BadRequest();
         }
     }
 }

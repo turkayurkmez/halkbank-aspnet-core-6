@@ -5,11 +5,14 @@ using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
 using ECommerce.Application.Notifications;
 using ECommerce.Application.Services;
+using ECommerce.Application.Validators;
 using ECommerce.Domain.Contracts;
 using ECommerce.Infrastructure.Data;
 using ECommerce.Infrastructure.Repositories;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
+
 
 var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
@@ -35,8 +38,8 @@ builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
-
-
+//builder.Services.AddVa
+builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
 //builder.Services.AddTransient<HttpClient>(); Hem http isteğinde hem de her ihtiyaç duyulduğunda instance alınan nesne.
 
 var app = builder.Build();
