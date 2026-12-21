@@ -47,5 +47,17 @@ namespace ECommerce.Api.Controllers
             //yanıtın location özelliğinde: http://adres/api/products/8 adresi oluştur ve gönder:
             return CreatedAtAction(nameof(Get), routeValues: new { id = product.Id }, value: product);
         }
+
+        [HttpPut]
+        public async Task<IActionResult> UpdateProduct(int id, Product product)
+        {
+            if (id != product.Id)
+            {
+                return BadRequest(new {message="güncellemek istediğiniz id ile gönderdiğiniz ürün id'si farklı!"});
+            }
+            
+            var updated =  await productService.UpdateAsync(product);
+            return Ok(updated);
+        }
     }
 }
