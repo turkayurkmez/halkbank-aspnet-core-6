@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
+using ECommerce.Application.Mapping;
 using ECommerce.Application.Notifications;
 using ECommerce.Application.Services;
 using ECommerce.Application.Validators;
@@ -10,6 +11,9 @@ using ECommerce.Domain.Contracts;
 using ECommerce.Infrastructure.Data;
 using ECommerce.Infrastructure.Repositories;
 using FluentValidation;
+using Mapster;
+using Microsoft.AspNetCore.Components.Forms.Mapping;
+using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
@@ -41,6 +45,15 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connect
 //builder.Services.AddVa
 builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
 //builder.Services.AddTransient<HttpClient>(); Hem http isteğinde hem de her ihtiyaç duyulduğunda instance alınan nesne.
+
+//Eğer IRegister ile Mapster konfigürasyonu yapıldıysa:
+
+// TypeAdapterConfig.GlobalSettings.Default.RequireDestinationMemberSource(true);
+// TypeAdapterConfig.GlobalSettings.Scan(typeof(ProductMappingConfig).Assembly);
+//builder.Services.AddMapster();
+//TypeAdapterConfig.GlobalSettings.Compile();
+
+
 
 var app = builder.Build();
 //request pipe-line (sırası) burada başlar:
