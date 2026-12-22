@@ -43,10 +43,10 @@ namespace ECommerce.Api.Controllers
         public async Task<IActionResult> AddProduct(CreateProductRequest productRequest)
         {
             // var service = new ProductService();
-            var validation = await  validator.ValidateAsync(productRequest);
+            var validation = await validator.ValidateAsync(productRequest);
             if (!validation.IsValid)
             {
-                return BadRequest(validation.Errors.Select(e=>new{ Ozellik = e.PropertyName, Hata=e.ErrorMessage }));
+                return BadRequest(validation.Errors.Select(e => new { Ozellik = e.PropertyName, Hata = e.ErrorMessage }));
             }
             var created = await productService.AddProductAsync(productRequest);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
@@ -74,6 +74,12 @@ namespace ECommerce.Api.Controllers
                 return NoContent();
             }
             return NotFound();
+        }
+
+        [HttpGet("categories/{categegoryId:int}")]
+        public async Task<IActionResult> GetByCategory(int categegoryId)
+        {
+            return Ok(await productService.GetProductsByCategoryAsync(categegoryId));
         }
     }
 }
