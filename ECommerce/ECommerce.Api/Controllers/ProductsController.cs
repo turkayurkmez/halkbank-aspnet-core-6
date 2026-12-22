@@ -54,7 +54,7 @@ namespace ECommerce.Api.Controllers
             return CreatedAtAction(nameof(Get), routeValues: new { id = created.Id }, value: created);
         }
 
-        [HttpPut]
+        [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateProduct(int id, Product product)
         {
             if (id != product.Id)
@@ -65,7 +65,7 @@ namespace ECommerce.Api.Controllers
             var updated = await productService.UpdateAsync(product);
             return Ok(updated);
         }
-        [HttpDelete]
+        [HttpDelete("{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
             var isDeleted = await productService.DeleteAsync(id);
@@ -73,7 +73,7 @@ namespace ECommerce.Api.Controllers
             {
                 return NoContent();
             }
-            return BadRequest();
+            return NotFound();
         }
     }
 }
