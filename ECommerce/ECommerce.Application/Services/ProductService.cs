@@ -3,6 +3,7 @@ using ECommerce.Application.Requests;
 using ECommerce.Application.Responses;
 using ECommerce.Domain.Contracts;
 using ECommerce.Domain.Entities;
+using Mapster;
 
 namespace ECommerce.Application.Services;
 
@@ -18,15 +19,17 @@ public class ProductService(IUnitOfWork uow) : IProductService
   public async Task<Product> AddProductAsync(CreateProductRequest productRequest)
   {
 
-    var product = new Product
-    {
-      Name = productRequest.Name,
-      CategoryId = productRequest.CategoryId,
-      Price = productRequest.Price,
-      Sku = productRequest.Sku,
-      Stock = productRequest.Stock
+    // var product = new Product
+    // {
+    //   Name = productRequest.Name,
+    //   CategoryId = productRequest.CategoryId,
+    //   Price = productRequest.Price,
+    //   Sku = productRequest.Sku,
+    //   Stock = productRequest.Stock
 
-    };
+    // };
+
+    var product = productRequest.Adapt<Product>();
     await uow.ProductRepository.AddAsync(product);
     await uow.SaveChangesAsync();
     return product;
@@ -76,13 +79,15 @@ public class ProductService(IUnitOfWork uow) : IProductService
   public async Task<IReadOnlyList<ProductResponseWithCategory>> GetProductsByCategoryAsync(int id)
   {
     var products = await uow.ProductRepository.GetProductsByCategory(id);
-    var response = products.Select(p=> new ProductResponseWithCategory(Id: p.Id,
-                                            Name:p.Name, Sku: p.Sku, Price:p.Price, Stock: p.Stock,
-                                            CategoryName:p.Category?.Name ?? ""));
+    // var response = products.Select(p=> new ProductResponseWithCategory(Id: p.Id,
+    //                                         Name:p.Name, Sku: p.Sku, Price:p.Price, Stock: p.Stock,
+    //                                         CategoryName:p.Category?.Name ?? ""));
+
+    var response = products.Adapt<IReadOnlyList<ProductResponseWithCategory>>();
 
 
-    return response.ToList();                                        
-                                  
+    return response;
+
   }
 
   public async Task<IReadOnlyList<Product>> SearchAsync(string name)
