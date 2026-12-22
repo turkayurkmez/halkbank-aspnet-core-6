@@ -13,6 +13,7 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Model doğrulama (Data Annotations) + FluentValidation (`CreateProductRequestValidator`)
 - Repository Pattern + Dependency Inversion (`IProductRepository` → `ProductRepository`)
 - Generic Repository + Unit of Work (`IUnitOfWork` → `UnitOfWork`)
+- Mapster (nesne eşleme)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
@@ -33,7 +34,9 @@ ECommerce/
   ECommerce.Application/         # Uygulama katmanı
     Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
     Requests/                    # CreateProductRequest (giriş DTO'su, record)
+    Responses/                   # ProductResponseWithCategory, ProductSample (çıkış DTO'ları)
     Validators/                  # CreateProductRequestValidator (FluentValidation)
+    Mapping/                     # ProductMappingConfig (Mapster IRegister örneği)
     Services/                    # IProductService, ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
   ECommerce.Domain/              # Domain katmanı
@@ -71,7 +74,10 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
-- `POST /api/products` → ürünü doğrular (geçersizse `400`), veritabanına kaydeder ve tüm bildirim kanallarından haber verir (bkz. Gün 4, 5 ve 6)
+- `POST /api/products` → ürünü doğrular (geçersizse `400`), veritabanına kaydeder ve tüm bildirim kanallarından haber verir (bkz. Gün 4, 5, 6 ve 9)
+- `GET /api/products/{id}` → tek ürün; yoksa `404`
+- `PUT /api/products/{id}` → ürünü günceller; `DELETE /api/products/{id}` → siler (`204`, yoksa `404`)
+- `GET /api/products/categories/{categoryId}` → kategorideki ürünler, kategori adıyla (bkz. Gün 9)
 - `GET /scalar` ve `GET /openapi/v1.json` → API dokümantasyonu (yalnızca Development ortamında, bkz. Gün 6)
 
 
@@ -430,7 +436,7 @@ ProductService → IUnitOfWork → (ProductRepository, Repository<Category>, Rep
 
 - `IEntity` artık `int Id { get; set; }` içerir (Gün 7'de boş işaretleyiciydi). Böylece genel kodda `Id` kullanılabilir.
 - `IRepository<T>`'ye `IsExistAsync(int id)` eklendi; `Repository<T>` içinde `Set.AnyAsync(x => x.Id == id)` ile yazıldı. Tüm kaydı çekmeden yalnızca var/yok bilgisini almak için `Any` kullanılır.
-- `Delete(int id)` action'ı: kayıt silindiyse `204 No Content`, bulunamadıysa `400 Bad Request` döner.
+- `Delete(int id)` action'ı: kayıt silindiyse `204 No Content`, bulunamadıysa `400 Bad Request` döner (Gün 9'da `404 Not Found` oldu).
 
 #### Silme davranışı ve migration
 
@@ -461,7 +467,7 @@ Doğrulama `CreateProductRequestValidator : AbstractValidator<CreateProductReque
 - Controller `IValidator<CreateProductRequest>` alır ve `ValidateAsync` çağırır; geçersizse `{ Ozellik, Hata }` listesiyle `400` döner. Data Annotations'a göre kurallar entity'den ayrılır ve koşullu/karmaşık kural yazmak kolaylaşır.
 - `AddProduct` artık servisin döndürdüğü kayıtla `CreatedAtAction` çağırır.
 
-**Bilinen noktalar:**
+**Bilinen noktalar** (ilk, ikinci ve dördüncü madde Gün 9'da giderildi):
 
 - `[HttpPut]` ve `[HttpDelete]` route şablonu içermez; `id` query string'den gelir (`PUT /api/products?id=5`). `{id:int}` kullanılabilir.
 - `Delete` bulunamayan kayıt için `404` yerine `400` döndürür.
@@ -471,3 +477,72 @@ Doğrulama `CreateProductRequestValidator : AbstractValidator<CreateProductReque
 - `UnitOfWork.SaveChangesAsync` içindeki `catch`, aynı istisnayı yeniden oluşturup fırlatır; orijinal stack trace kaybolur. `throw;` yeterlidir.
 - `IUnitOfWork` içinde `OrderRepository` yok.
 - `ecommerce.db` dosyası git'e dahil ve her çalıştırmada değişiyor.
+
+### Gün 9 – 22.12.2026
+
+**Konular:** Route parametreli `PUT` / `DELETE`, FluentValidation ile veritabanı kontrollü (async) kurallar, response DTO, kategoriye göre ürün listeleme, Mapster ile nesne eşleme
+
+#### Route düzeltmeleri ve doğru status code
+
+- `UpdateProduct` ve `Delete` action'ları `[HttpPut("{id:int}")]` ve `[HttpDelete("{id:int}")]` oldu. `id` artık query string'den değil adresten gelir (`PUT /api/products/5`).
+- `Delete`, bulunamayan kayıt için `400 Bad Request` yerine `404 Not Found` döner. `400` isteğin hatalı olduğunu, `404` ise kaynağın olmadığını anlatır.
+
+#### Veritabanına bakan doğrulama kuralları
+
+`CreateProductRequestValidator` constructor'dan `IUnitOfWork` alır; validator'lar DI'dan üretildiği için bağımlılık enjekte edilebilir.
+
+| Alan | Kural |
+|---|---|
+| `CategoryId` | Kategoriler tablosunda bulunmalı (`CategoryRepository.IsExistAsync`) |
+| `Sku` | Boş olamaz; `^[A-Z0-9-]{4,20}$` desenine uymalı; başka bir üründe kullanılmamalı |
+
+```csharp
+RuleFor(x => x.CategoryId)
+    .MustAsync(async (id, _) => await uow.CategoryRepository.IsExistAsync(id))
+    .WithMessage(x => $"{x.CategoryId} id'li kategori, Kategoriler tablosunda yok!");
+```
+
+- `MustAsync`, asenkron (veritabanı gibi G/Ç gerektiren) kurallar içindir. Böyle bir validator `ValidateAsync` ile çalıştırılmalıdır; controller bunu zaten yapıyor.
+- `Matches` regular expression ile biçim kontrolü yapar.
+- `WithMessage(x => ...)` biçimi, hata mesajında gönderilen değeri kullanmayı sağlar.
+
+#### Response DTO ve kategoriye göre listeleme
+
+`GET /api/products/categories/{categegoryId}` endpoint'i eklendi. Entity yerine yalnızca istemcinin ihtiyaç duyduğu alanları taşıyan bir record döner:
+
+```csharp
+public record ProductResponseWithCategory(int Id, string Name, string Sku, decimal Price, int Stock, string CategoryName);
+```
+
+Request DTO'su giren veriyi, response DTO'su ise çıkan veriyi sınırlar. `IProductService.GetProductsByCategoryAsync` artık `Product` yerine bu tipin listesini döndürür. Kategori adı, repository'deki `Include(p => p.Category)` sayesinde yüklü gelir.
+
+#### Mapster
+
+Alanları tek tek elle atayan kod (yorum satırında bırakıldı) `Mapster` (10.0.16) ile değiştirildi:
+
+```csharp
+var product  = productRequest.Adapt<Product>();
+var response = products.Adapt<IReadOnlyList<ProductResponseWithCategory>>();
+```
+
+- Aynı adlı özellikler konfigürasyon gerekmeden eşlenir.
+- `CategoryName`, *flattening* kuralıyla `Category.Name`'den doldurulur.
+
+**Özel eşleme (`IRegister`):** Ad eşleşmesinin yetmediği durumlar için `ProductMappingConfig` yazıldı. `ProductSample.StockLevel` alanını stoğa göre hesaplar:
+
+```csharp
+config.NewConfig<Product, ProductSample>()
+      .Map(dest => dest.StockLevel, src => src.Stock > 50 ? "Green" : "Red");
+```
+
+Bu sınıf yalnızca gösterim amaçlıdır: `ProductSample` hiçbir yerde kullanılmaz ve `Program.cs`'teki kayıt satırları (`Scan`, `AddMapster`, `Compile`) yorumdadır. Yorumdaki `RequireDestinationMemberSource(true)` açılırsa, hedefteki bir alanın kaynağı bulunamadığında Mapster hata verir.
+
+**Bilinen noktalar:**
+
+- SKU tekilliği yalnızca validator'da kontrol edilir; veritabanında unique index yoktur. Aynı anda gelen iki istek aynı SKU'yu kaydedebilir.
+- SKU kontrolü `ListAsync(...).Count` ile eşleşen kayıtları belleğe çeker; yalnızca var/yok bilgisi için `Any` yeterlidir.
+- SKU desen hatasının mesajı 4–20 karakter sınırından söz etmiyor.
+- Route ve parametre adındaki `categegoryId` yazım hatalıdır (`categoryId` olmalı).
+- Olmayan bir kategori için endpoint `404` değil, `200` ile boş liste döner.
+- `UpdateProduct` hâlâ `Product` entity'sini alır; bu kurallar güncellemede çalışmaz ve bulunamayan ürün için yine `200 OK` döner.
+- `Program.cs`'e kullanılmayan `Microsoft.AspNetCore.Components.*` using'leri eklenmiş.
