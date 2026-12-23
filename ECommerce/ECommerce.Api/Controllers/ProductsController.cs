@@ -1,3 +1,4 @@
+using ECommerce.Application.Feature.Products.Commands.CreateProduct;
 using ECommerce.Application.Requests;
 using ECommerce.Application.Services;
 using ECommerce.Domain.Entities;
@@ -12,7 +13,8 @@ namespace ECommerce.Api.Controllers
     public class ProductsController(
      NotificationService notificationService,
      IProductService productService,
-     IValidator<CreateProductRequest> validator) : ControllerBase
+     IValidator<CreateProductRequest> validator, 
+     CreateProductCommandHandler createProductCommandHandler) : ControllerBase
     {
         //ProductsController nesnesinin sorumluluğu: 
         //Gelen istekleri karşılamak, 
@@ -48,7 +50,8 @@ namespace ECommerce.Api.Controllers
             {
                 return BadRequest(validation.Errors.Select(e => new { Ozellik = e.PropertyName, Hata = e.ErrorMessage }));
             }
-            var created = await productService.AddProductAsync(productRequest);
+            // var created = await productService.AddProductAsync(productRequest);
+            var created = await createProductCommandHandler.HandleAsync(productRequest);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
             //yanıtın location özelliğinde: http://adres/api/products/8 adresi oluştur ve gönder:
             return CreatedAtAction(nameof(Get), routeValues: new { id = created.Id }, value: created);
