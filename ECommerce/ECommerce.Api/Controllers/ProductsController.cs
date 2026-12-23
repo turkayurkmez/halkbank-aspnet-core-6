@@ -3,6 +3,7 @@ using ECommerce.Application.Requests;
 using ECommerce.Application.Services;
 using ECommerce.Domain.Entities;
 using FluentValidation;
+using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,7 +15,7 @@ namespace ECommerce.Api.Controllers
      NotificationService notificationService,
      IProductService productService,
      IValidator<CreateProductRequest> validator, 
-     CreateProductCommandHandler createProductCommandHandler) : ControllerBase
+     IMediator mediator) : ControllerBase
     {
         //ProductsController nesnesinin sorumluluğu: 
         //Gelen istekleri karşılamak, 
@@ -51,7 +52,8 @@ namespace ECommerce.Api.Controllers
                 return BadRequest(validation.Errors.Select(e => new { Ozellik = e.PropertyName, Hata = e.ErrorMessage }));
             }
             // var created = await productService.AddProductAsync(productRequest);
-            var created = await createProductCommandHandler.HandleAsync(productRequest);
+            //var created = await createProductCommandHandler.HandleAsync(productRequest);
+            var created = await mediator.Send(productRequest);
             await notificationService.NotifyAsync("satıcı@local.com", "yeni ürün eklendi");
             //yanıtın location özelliğinde: http://adres/api/products/8 adresi oluştur ve gönder:
             return CreatedAtAction(nameof(Get), routeValues: new { id = created.Id }, value: created);

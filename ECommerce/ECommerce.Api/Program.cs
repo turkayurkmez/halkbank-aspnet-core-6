@@ -39,7 +39,8 @@ builder.Services.AddScoped<IProductService, ProductService>();
 
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
-builder.Services.AddScoped<CreateProductCommandHandler>();
+//builder.Services.AddScoped<CreateProductCommandHandler>();
+builder.Services.AddMediatR(config=>config.RegisterServicesFromAssemblyContaining<CreateProductCommandHandler>());
 
 
 var connectionString = builder.Configuration.GetConnectionString("Default");
