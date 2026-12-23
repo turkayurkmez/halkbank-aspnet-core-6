@@ -14,7 +14,7 @@ namespace ECommerce.Api.Controllers
     public class ProductsController(
      NotificationService notificationService,
      IProductService productService,
-     IValidator<CreateProductRequest> validator, 
+     IValidator<CreateProductRequest> validator,
      IMediator mediator) : ControllerBase
     {
         //ProductsController nesnesinin sorumluluğu: 
@@ -46,11 +46,11 @@ namespace ECommerce.Api.Controllers
         public async Task<IActionResult> AddProduct(CreateProductRequest productRequest)
         {
             // var service = new ProductService();
-            var validation = await validator.ValidateAsync(productRequest);
-            if (!validation.IsValid)
-            {
-                return BadRequest(validation.Errors.Select(e => new { Ozellik = e.PropertyName, Hata = e.ErrorMessage }));
-            }
+            //var validation = await validator.ValidateAsync(productRequest);
+            // if (!validation.IsValid)
+            // {
+            //   return BadRequest(validation.Errors.Select(e => new { Ozellik = e.PropertyName, Hata = e.ErrorMessage }));
+            //}
             // var created = await productService.AddProductAsync(productRequest);
             //var created = await createProductCommandHandler.HandleAsync(productRequest);
             var created = await mediator.Send(productRequest);

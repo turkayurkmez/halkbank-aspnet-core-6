@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
+using ECommerce.Application.Behaviors;
 using ECommerce.Application.Feature.Products.Commands.CreateProduct;
 using ECommerce.Application.Mapping;
 using ECommerce.Application.Notifications;
@@ -23,7 +24,7 @@ var builder = WebApplication.CreateBuilder(args);
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
 
 builder.Services.AddControllers()
-                .AddJsonOptions(option => option.JsonSerializerOptions.ReferenceHandler= ReferenceHandler.IgnoreCycles);
+                .AddJsonOptions(option => option.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<DemoLifeTime>();
 
@@ -31,7 +32,7 @@ builder.Services.AddScoped<DemoLifeTime>();
 builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
 
 builder.Services.AddSingleton<INotificationChannel, EmailChannel>(); //Singleton: Yalnızca bir adet instance'i olan nesne.
-builder.Services.AddSingleton<INotificationChannel, SMSChannel>(); 
+builder.Services.AddSingleton<INotificationChannel, SMSChannel>();
 builder.Services.AddSingleton<INotificationChannel, WhatsAppChannel>();
 builder.Services.AddScoped<NotificationService>();//Her http isteği geldiğinde yeniden instance alınan, ama o istek boyunca 
                                                   //aynı instance'ı kullanan nesne.
@@ -40,7 +41,11 @@ builder.Services.AddScoped<IProductService, ProductService>();
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 //builder.Services.AddScoped<CreateProductCommandHandler>();
-builder.Services.AddMediatR(config=>config.RegisterServicesFromAssemblyContaining<CreateProductCommandHandler>());
+builder.Services.AddMediatR(config =>
+{
+    config.RegisterServicesFromAssemblyContaining<CreateProductCommandHandler>();
+    config.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
 
 
 var connectionString = builder.Configuration.GetConnectionString("Default");
@@ -68,7 +73,7 @@ var app = builder.Build();
 //     await next(context);
 //     app.Logger.LogInformation("4. dikkat: Yanıt döndü. {Method} {Path} -> {StatusCode} ",
 //     context.Request.Method, context.Request.Path, context.Response.StatusCode);
-    
+
 
 // });
 
@@ -79,7 +84,7 @@ if (app.Environment.IsDevelopment())
     await DataSeeder.SeedAsync(db);
 
     app.MapOpenApi();
-    app.MapScalarApiReference(config=>config.Theme  = ScalarTheme.BluePlanet);
+    app.MapScalarApiReference(config => config.Theme = ScalarTheme.BluePlanet);
 }
 
 app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");
