@@ -14,6 +14,8 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Repository Pattern + Dependency Inversion (`IProductRepository` → `ProductRepository`)
 - Generic Repository + Unit of Work (`IUnitOfWork` → `UnitOfWork`)
 - Mapster (nesne eşleme)
+- Vertical Slice (feature klasörü + handler)
+- MediatR 15 (Mediator, `IRequestHandler`, Pipeline Behavior)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
@@ -32,8 +34,11 @@ ECommerce/
     Properties/launchSettings.json
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
+    Feature/Products/Commands/
+      CreateProduct/             # CreateProductCommandHandler (ilk vertical slice)
+    Behaviors/                   # ValidationBehavior (MediatR pipeline)
     Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
-    Requests/                    # CreateProductRequest (giriş DTO'su, record)
+    Requests/                    # CreateProductRequest (command) ve CreateProductResponse
     Responses/                   # ProductResponseWithCategory, ProductSample (çıkış DTO'ları)
     Validators/                  # CreateProductRequestValidator (FluentValidation)
     Mapping/                     # ProductMappingConfig (Mapster IRegister örneği)
@@ -46,7 +51,7 @@ ECommerce/
   ECommerce.Infrastructure/      # Altyapı katmanı: veri erişimi (slnx dışında)
     Data/                        # AppDbContext (Fluent API), DataSeeder (başlangıç verisi)
     Repositories/                # Repository<T>, ProductRepository, UnitOfWork
-    Migrations/                  # init ve product_orderitem migration'ları, model snapshot
+    Migrations/                  # init, product_orderitem ve what_is migration'ları, model snapshot
     Class1.cs                    # Şablondan kalan boş sınıf
 Demo.Solid/                      # SOLID örnekleri (console uygulaması)
   Program.cs
@@ -74,7 +79,7 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
-- `POST /api/products` → ürünü doğrular (geçersizse `400`), veritabanına kaydeder ve tüm bildirim kanallarından haber verir (bkz. Gün 4, 5, 6 ve 9)
+- `POST /api/products` → isteği MediatR ile handler'a gönderir; geçersizse `400` (`ValidationProblem`), geçerliyse kaydedip `201` ve `{ id, name, price, createdDate }` döner, tüm bildirim kanallarından haber verir (bkz. Gün 10)
 - `GET /api/products/{id}` → tek ürün; yoksa `404`
 - `PUT /api/products/{id}` → ürünü günceller; `DELETE /api/products/{id}` → siler (`204`, yoksa `404`)
 - `GET /api/products/categories/{categoryId}` → kategorideki ürünler, kategori adıyla (bkz. Gün 9)
@@ -546,3 +551,92 @@ Bu sınıf yalnızca gösterim amaçlıdır: `ProductSample` hiçbir yerde kulla
 - Olmayan bir kategori için endpoint `404` değil, `200` ile boş liste döner.
 - `UpdateProduct` hâlâ `Product` entity'sini alır; bu kurallar güncellemede çalışmaz ve bulunamayan ürün için yine `200 OK` döner.
 - `Program.cs`'e kullanılmayan `Microsoft.AspNetCore.Components.*` using'leri eklenmiş.
+
+### Gün 10 – 23.12.2026
+
+**Konular:** Vertical Slice mimarisi, Command ve Handler, Mediator deseni (MediatR), response DTO, Pipeline Behavior ile doğrulama, `ValidationException`'ın middleware'de `ValidationProblem`'e çevrilmesi
+
+Konular, paradigmanın gerektirdiği desenlerle ve kodlanış sırasıyla aşağıdadır.
+
+#### 1. Problem: büyüyen servis
+
+Şimdiye kadar `Product` ile ilgili her yeni özellik, `IProductService` ve `ProductService`'e yeni bir metot demekti. Yıllar içinde bu arayüz ve sınıf onlarca metotla şişer; birbiriyle ilgisiz işler aynı dosyada ve aynı bağımlılıklarla yaşar.
+
+**Vertical Slice** yaklaşımında kod teknik katmana göre değil, **özelliğe (feature)** göre bölünür. Yeni özellik, var olan bir sınıfı büyütmek yerine birkaç yeni nesnenin eklenmesidir:
+
+```text
+Eski:  yeni özellik  →  IProductService + ProductService'e yeni metot
+Yeni:  yeni özellik  →  istek + handler + response (+ validator)
+```
+
+Bedeli, zamanla sınıf sayısının artmasıdır; karşılığında her sınıf tek bir iş yapar ve bir özelliği değiştirmek diğerlerini etkilemez.
+
+#### 2. İlk dilim: Command + Handler
+
+`Feature/Products/Commands/CreateProduct/CreateProductCommandHandler.cs` eklendi. Yalnızca ürün oluşturma işini yapar: isteği Mapster ile `Product`'a çevirir, `IUnitOfWork` ile ekleyip kaydeder. İsimdeki *Command*, veriyi değiştiren işlemi anlatır (okuyan işlemler *Query* olarak adlandırılır).
+
+İlk adımda handler DI'a `AddScoped<CreateProductCommandHandler>()` ile kaydedilip controller'dan doğrudan `HandleAsync` ile çağrıldı. Bu çalışır, ancak controller her yeni özellik için yeni bir handler'ı constructor'a eklemek zorunda kalır.
+
+#### 3. Mediator deseni (MediatR)
+
+Gönderen ile işleyen arasına bir aracı konur: controller yalnızca isteği gönderir, hangi sınıfın işleyeceğini MediatR bulur.
+
+```csharp
+public record CreateProductRequest(...) : IRequest<CreateProductResponse>;
+
+public class CreateProductCommandHandler(IUnitOfWork uow)
+    : IRequestHandler<CreateProductRequest, CreateProductResponse>
+
+// Controller
+var created = await mediator.Send(productRequest);
+
+// Program.cs
+builder.Services.AddMediatR(config =>
+{
+    config.RegisterServicesFromAssemblyContaining<CreateProductCommandHandler>();
+    config.AddOpenBehavior(typeof(ValidationBehavior<,>));
+});
+```
+
+- `IRequest<TResponse>`: isteğin ne döndüreceğini bildirir.
+- `IRequestHandler<TRequest, TResponse>`: o isteği işleyen tek sınıftır; assembly taramasıyla otomatik kaydedilir.
+- `IMediator`: controller'ın handler'lara olan doğrudan bağımlılığını kaldırır.
+
+Handler artık entity yerine `CreateProductResponse` (`Id`, `Name`, `Price`, `CreatedDate`) döndürür.
+
+#### 4. Pipeline Behavior: `ValidationBehavior`
+
+Doğrulama controller'dan çıkarıldı. Her handler'da tekrar yazmak yerine `IPipelineBehavior<TRequest, TResponse>` ile isteğin handler'a giden yoluna bir ara adım eklendi. Middleware'in HTTP isteği için yaptığını, behavior MediatR isteği için yapar.
+
+```text
+Controller → mediator.Send → ValidationBehavior → CreateProductCommandHandler
+```
+
+- İlgili tipin tüm validator'ları `IEnumerable<IValidator<TRequest>>` olarak enjekte edilir. Validator yoksa `next()` doğrudan çağrılır.
+- Hatalar toplanır; en az bir hata varsa `ValidationException` fırlatılır ve handler **hiç çalışmaz**.
+- Validator'lar sırayla çalıştırılır. Aynı `DbContext`'i kullanan asenkron kurallar paralel çalıştırılamaz.
+- `ValidationBehavior<,>` açık generic olarak kaydedildiği için sonradan eklenecek her istek aynı doğrulamadan geçer.
+
+#### 5. Hatanın HTTP yanıtına çevrilmesi
+
+`ExceptionHandlingMiddleware`'e genel `catch`'ten önce `catch (ValidationException ex)` eklendi. Hatalar alan adına göre gruplanır ve `Results.ValidationProblem(errors)` ile standart `400` yanıtı döner:
+
+```json
+{
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": {
+    "Name": ["Ürün adı en az iki karakter olmalı"]
+  }
+}
+```
+
+**Bilinen noktalar:**
+
+- Dikey dilim henüz tamamlanmadı: yalnızca ürün oluşturma taşındı; request, response ve validator hâlâ `Requests/` ve `Validators/` klasörlerinde. Diğer endpoint'ler `IProductService` kullanıyor; Query tarafı henüz yok.
+- `HandleAsync`, `ProductService.AddProductAsync` ve controller'a enjekte edilen `validator` artık kullanılmıyor.
+- `400` gövdesi `[{ Ozellik, Hata }]` listesinden `ValidationProblem` biçimine değişti; istemciler buna göre güncellenmeli.
+- `LoggingMiddleware` ve `RequestTimingMiddleware`, `next` sonrasını `finally` içinde çalıştırmıyor. Doğrulama hatası artık exception olarak yukarı çıktığı için bu isteklerde yanıt ve süre logları (3 ve 4) yazılmıyor.
+- `CreatedDate` veritabanında tutulmuyor; yanıt üretilirken `DateTime.Now` atanıyor.
+- Handler aldığı `cancellationToken`'ı veri erişimi çağrılarına iletmiyor.
+- MediatR 15 ticari lisanslıdır. Anahtar olmadan geliştirme ve testte çalışır ve uyarı loglar; production için lisans gerekir.
