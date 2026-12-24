@@ -15,7 +15,8 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Generic Repository + Unit of Work (`IUnitOfWork` → `UnitOfWork`)
 - Mapster (nesne eşleme)
 - Vertical Slice (feature klasörü + handler)
-- MediatR 15 (Mediator, `IRequestHandler`, Pipeline Behavior)
+- MediatR 15 (Mediator, `IRequestHandler`, Pipeline Behavior, Command / Query ayrımı)
+- JWT Bearer kimlik doğrulama (`Microsoft.AspNetCore.Authentication.JwtBearer`; token doğrulama ayarı henüz yapılmadı, bkz. Gün 11)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
@@ -26,7 +27,7 @@ ECommerce/
   ECommerce.slnx                 # Solution dosyası (dört projeyi içerir; Infrastructure henüz ekli değil)
   ECommerce.Api/                 # Sunum katmanı: Web API
     Program.cs                   # Servis kayıtları, middleware pipeline
-    Controllers/                 # ShopController, ProductsController
+    Controllers/                 # ShopController, ProductsController, AuthController
     Middlewares/                 # ExceptionHandling, Logging, RequestTiming
     Options/                     # ShopSettingsOption (Options Pattern)
     DemoLifeTime.cs              # Service lifetime demosu
@@ -34,8 +35,12 @@ ECommerce/
     Properties/launchSettings.json
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
+    Auth/                        # AppUser, InMemoryUserStore, JwtService
+    Feature/Auth/Login/          # LoginRequest, validator ve handler
     Feature/Products/Commands/
       CreateProduct/             # CreateProductCommandHandler (ilk vertical slice)
+    Feature/Products/Queries/
+      GetProduct/                # GetProductByIdRequest, GetProductQueryHandler
     Behaviors/                   # ValidationBehavior (MediatR pipeline)
     Notifications/               # INotificationChannel, EmailChannel, SMSChannel, WhatsAppChannel
     Requests/                    # CreateProductRequest (command) ve CreateProductResponse
@@ -79,8 +84,9 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
-- `POST /api/products` → isteği MediatR ile handler'a gönderir; geçersizse `400` (`ValidationProblem`), geçerliyse kaydedip `201` ve `{ id, name, price, createdDate }` döner, tüm bildirim kanallarından haber verir (bkz. Gün 10)
-- `GET /api/products/{id}` → tek ürün; yoksa `404`
+- `POST /api/auth` → e-posta ve şifreyle JWT üretir (`{ accessToken, expiresAt }`, bkz. Gün 11)
+- `POST /api/products` → `[Authorize]` korumalıdır; token doğrulama ayarı eksik olduğu için şu an token ile de `401` döner (bkz. Gün 11). Yetkilendirme geçildiğinde isteği MediatR ile handler'a gönderir; geçersizse `400` (`ValidationProblem`), geçerliyse kaydedip `201` ve `{ id, name, price, createdDate }` döner, tüm bildirim kanallarından haber verir (bkz. Gün 10)
+- `GET /api/products/{id}` → tek ürün (`{ id, name, sku, price, stock, categoryId }`); yoksa `404`
 - `PUT /api/products/{id}` → ürünü günceller; `DELETE /api/products/{id}` → siler (`204`, yoksa `404`)
 - `GET /api/products/categories/{categoryId}` → kategorideki ürünler, kategori adıyla (bkz. Gün 9)
 - `GET /scalar` ve `GET /openapi/v1.json` → API dokümantasyonu (yalnızca Development ortamında, bkz. Gün 6)
@@ -407,7 +413,7 @@ IRepository<T>  ←  Repository<T>  ←  ProductRepository  (+ IProductRepositor
 
 **Bilinen noktalar:**
 
-- `Repository<T>.GetByIdAsync` artık `FindAsync` kullanır; Gün 7'nin ilk commit'indeki `Include(p => p.Category)` kayboldu. Bu yüzden `GET /api/products/{id}` kategoriyi `null` döndürür.
+- `Repository<T>.GetByIdAsync` artık `FindAsync` kullanır; Gün 7'nin ilk commit'indeki `Include(p => p.Category)` kayboldu. Bu yüzden `GET /api/products/{id}` kategoriyi `null` döndürür. (Gün 11'de yanıt `ProductResponse` oldu; artık yalnızca `categoryId` döner.)
 - `SearchAsync(string name)` içindeki `Name.Contains(name, StringComparison.OrdinalIgnoreCase)` EF Core tarafından SQL'e çevrilemeyebilir; çalışma anında hata verebilir. `EF.Functions.Like` ya da `ToLower().Contains(...)` düşünülmeli.
 - `ProductRepository.cs` içinde kullanılmayan `using ECommerce.Infrastructure.Migrations;` satırı var.
 - `Repository<T>.Update` ve `Remove` metotları senkron `SaveChanges` çağırır; `AddAsync` ise asenkrondur.
@@ -633,10 +639,85 @@ Controller → mediator.Send → ValidationBehavior → CreateProductCommandHand
 
 **Bilinen noktalar:**
 
-- Dikey dilim henüz tamamlanmadı: yalnızca ürün oluşturma taşındı; request, response ve validator hâlâ `Requests/` ve `Validators/` klasörlerinde. Diğer endpoint'ler `IProductService` kullanıyor; Query tarafı henüz yok.
+- Dikey dilim henüz tamamlanmadı: yalnızca ürün oluşturma taşındı; request, response ve validator hâlâ `Requests/` ve `Validators/` klasörlerinde. Diğer endpoint'ler `IProductService` kullanıyor; Query tarafı henüz yok (tek ürün sorgusu Gün 11'de eklendi).
 - `HandleAsync`, `ProductService.AddProductAsync` ve controller'a enjekte edilen `validator` artık kullanılmıyor.
 - `400` gövdesi `[{ Ozellik, Hata }]` listesinden `ValidationProblem` biçimine değişti; istemciler buna göre güncellenmeli.
 - `LoggingMiddleware` ve `RequestTimingMiddleware`, `next` sonrasını `finally` içinde çalıştırmıyor. Doğrulama hatası artık exception olarak yukarı çıktığı için bu isteklerde yanıt ve süre logları (3 ve 4) yazılmıyor.
 - `CreatedDate` veritabanında tutulmuyor; yanıt üretilirken `DateTime.Now` atanıyor.
 - Handler aldığı `cancellationToken`'ı veri erişimi çağrılarına iletmiyor.
 - MediatR 15 ticari lisanslıdır. Anahtar olmadan geliştirme ve testte çalışır ve uyarı loglar; production için lisans gerekir.
+
+### Gün 11 – 24.12.2026
+
+**Konular:** Query ve Query Handler (komut / sorgu ayrımı), özel exception ile `404`, kimlik doğrulama (Authentication) ve yetkilendirme (Authorization), JWT üretimi, claim kavramı, `[Authorize]`, login için vertical slice
+
+#### 1. Okuma tarafı: Query + Handler
+
+Gün 10'da yalnızca yazma işlemi (*Command*) taşınmıştı. Şimdi tek ürün okuma işlemi de *Query* olarak `Feature/Products/Queries/GetProduct/` altına alındı:
+
+```csharp
+public record GetProductByIdRequest(int Id) : IRequest<ProductResponse>;
+public record ProductResponse(int Id, string Name, string Sku, decimal Price, int Stock, int CategoryId);
+
+// Controller
+var response = await mediator.Send(new GetProductByIdRequest(id));
+```
+
+`GetProductQueryHandler` ürünü `IUnitOfWork` üzerinden bulur ve Mapster ile `ProductResponse`'a çevirir. Entity artık doğrudan dışarı dönmez.
+
+#### 2. `NotFoundException` → `404`
+
+Handler HTTP'yi bilmez; bu yüzden `NotFound()` döndürmek yerine `NotFoundException` fırlatır. `ExceptionHandlingMiddleware`'e eklenen `catch (NotFoundException ex)` bunu `404` ve `{ "message": "..." }` yanıtına çevirir. Böylece controller'daki `null` kontrolü kalktı.
+
+#### 3. Authentication ve Authorization
+
+- **Authentication (kimlik doğrulama):** "Sen kimsin?"
+- **Authorization (yetkilendirme):** "Bunu yapmaya iznin var mı?"
+
+`Program.cs`'te servisler kaydedildi ve pipeline'a iki middleware eklendi. Sıra önemlidir: önce kimlik belirlenir, sonra yetkiye bakılır.
+
+```csharp
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+
+app.UseAuthentication();
+app.UseAuthorization();
+```
+
+`AddProduct` action'ı `[Authorize]` ile işaretlendi; kimliği kanıtlanmamış (anonim) istekler `401` alır.
+
+#### 4. Kullanıcı deposu
+
+Veritabanı yerine `InMemoryUserStore` kullanıldı (singleton, `ConcurrentDictionary`). Üç örnek kullanıcı ve `Admin` / `Customer` rolleri (`AppRoles`) tanımlıdır. `ValidateUser(email, password)` eşleşen kullanıcıyı, yoksa `null` döndürür.
+
+#### 5. JWT üretimi (`JwtService`)
+
+JWT üç parçadan oluşur: `header.payload.signature`. Payload şifreli değildir, yalnızca kodlanmıştır; imza ise içeriğin değiştirilmediğini gösterir.
+
+| Alan | Değer |
+|---|---|
+| `iss` / `aud` | Token'ı üreten (`api.ecommerce`) ve hedef istemci (`client.ecommerce`) |
+| `iat`, `nbf`, `exp` | Üretim, geçerlilik başlangıcı ve bitiş (15 dakika) |
+| Claim'ler | `sub`, `email`, `role`, `birthdate`, `name` |
+
+Token, simetrik anahtarla `HMAC-SHA256` kullanılarak imzalanır ve `AuthResponse(AccessToken, ExpiresAt)` olarak döner.
+
+#### 6. Login dilimi
+
+`Feature/Auth/Login/` altında istek (`LoginRequest`), validator (boş e-posta / şifre `400`) ve handler (`LogingRequestHandler`) yer alır. `AuthController` yalnızca `mediator.Send` çağırır; doğrulama Gün 10'daki `ValidationBehavior`'dan kendiliğinden geçer.
+
+```bash
+curl -X POST http://localhost:5020/api/auth \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@shop.local","password":"Pass!123"}'
+```
+
+**Bilinen noktalar:**
+
+- **Token doğrulama henüz bağlanmadı.** `AddJwtBearer()` parametresiz çağrıldığı ve yapılandırmada karşılığı olmadığı için API, kendi ürettiği token'ı da reddeder: `401`, `The signature key was not found`. `TokenValidationParameters` (issuer, audience, imza anahtarı) verilmelidir.
+- Yanlış şifre `ArgumentException` fırlatır ve `500` döner; `401` olmalıdır.
+- İmza anahtarı koda gömülüdür (user-secrets ya da ortam değişkeni kullanılmalı); şifreler düz metin tutulur (hash'lenmelidir).
+- Rol ve `birthdate` claim'leri token'a yazılıyor ama henüz hiçbir yetki kuralında kullanılmıyor.
+- `NotFoundException` handler dosyasının içindedir; `Application/Exceptions` gibi ayrı bir yere taşınmalı.
+- `404` durumunda da `LoggingMiddleware` ve `RequestTimingMiddleware`'in yanıt logları yazılmaz (Gün 10'daki `finally` notu).
+- `ProductService.GetProductAsync` artık controller'dan çağrılmıyor.
+- `ECommerce.Api.http` dosyasında login ve token'lı istek örneği yok.
