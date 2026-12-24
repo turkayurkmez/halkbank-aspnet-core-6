@@ -1,4 +1,5 @@
 using ECommerce.Application.Feature.Products.Commands.CreateProduct;
+using ECommerce.Application.Feature.Products.Queries.GetProduct;
 using ECommerce.Application.Requests;
 using ECommerce.Application.Services;
 using ECommerce.Domain.Entities;
@@ -34,12 +35,14 @@ namespace ECommerce.Api.Controllers
         [HttpGet("{id:int}")]
         public async Task<IActionResult> Get(int id)
         {
-            var product = await productService.GetProductAsync(id);
-            if (product is null)
-            {
-                return NotFound(new { message = $"{id} id'li ürün bulunamadı" });
-            }
-            return Ok(product);
+            var request = new GetProductByIdRequest(id);
+            // var product = await productService.GetProductAsync(id);
+            var response = await mediator.Send(request);
+            // if (product is null)
+            // {
+            //     return NotFound(new { message = $"{id} id'li ürün bulunamadı" });
+            // }
+            return Ok(response);
         }
 
         [HttpPost]

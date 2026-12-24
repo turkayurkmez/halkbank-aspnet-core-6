@@ -1,4 +1,5 @@
 using System;
+using ECommerce.Application.Feature.Products.Queries.GetProduct;
 using FluentValidation;
 
 namespace ECommerce.Api.Middlewares;
@@ -21,6 +22,10 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                                   .ToDictionary(g=>g.Key, g=>g.Select(e=>e.ErrorMessage).ToArray());
 
             await Results.ValidationProblem(errors).ExecuteAsync(httpContext);                      
+        }
+        catch(NotFoundException ex)
+        {
+            await Results.NotFound(new {message = ex.Message}).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
