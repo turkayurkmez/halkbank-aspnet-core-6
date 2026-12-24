@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.Options;
+using ECommerce.Application.Auth;
 using ECommerce.Application.Behaviors;
 using ECommerce.Application.Feature.Products.Commands.CreateProduct;
 using ECommerce.Application.Mapping;
@@ -14,6 +15,7 @@ using ECommerce.Infrastructure.Data;
 using ECommerce.Infrastructure.Repositories;
 using FluentValidation;
 using Mapster;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Components.Forms.Mapping;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +28,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers()
                 .AddJsonOptions(option => option.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 builder.Services.AddOpenApi();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+
+
 builder.Services.AddScoped<DemoLifeTime>();
+
+
+
 
 
 builder.Services.Configure<ShopSettingsOption>(builder.Configuration.GetSection(ShopSettingsOption.Section));
@@ -52,6 +61,8 @@ var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
 //builder.Services.AddVa
 builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
+builder.Services.AddSingleton<InMemoryUserStore>();
+builder.Services.AddScoped<IJwtService, JwtService>();
 //builder.Services.AddTransient<HttpClient>(); Hem http isteğinde hem de her ihtiyaç duyulduğunda instance alınan nesne.
 
 //Eğer IRegister ile Mapster konfigürasyonu yapıldıysa:
@@ -94,8 +105,15 @@ app.UseMiddleware<LoggingMiddleware>();
 app.UseMiddleware<RequestTimingMiddleware>();
 
 //üçüncü
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+
 app.MapGet("/ping", () => Results.Ok(new { message = "Uygulama ayakta!" }));
 app.MapControllers();
+
+
 
 app.Run();
 
