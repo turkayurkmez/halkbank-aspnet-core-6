@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Serialization;
 using ECommerce.Api;
+using ECommerce.Api.Authorization;
 using ECommerce.Api.Middlewares;
 using ECommerce.Api.OpenApi;
 using ECommerce.Api.Options;
@@ -18,6 +19,7 @@ using ECommerce.Infrastructure.Repositories;
 using FluentValidation;
 using Mapster;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Forms.Mapping;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +42,7 @@ builder.Services.AddOpenApi(option =>
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(
     bearer =>
     {
+        bearer.MapInboundClaims = false;
         bearer.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -97,6 +100,16 @@ builder.Services.AddScoped<IJwtService, JwtService>();
 //builder.Services.AddMapster();
 //TypeAdapterConfig.GlobalSettings.Compile();
 
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IAuthorizationHandler, MinimumAgeHandler>();
+
+builder.Services.AddAuthorization(opt =>
+{
+    opt.AddPolicy("MinimumAge18",builder=>builder
+                                 .RequireAuthenticatedUser()
+                                 .AddRequirements(new MinimumAgeRequirement(18)));
+});
 
 
 var app = builder.Build();
