@@ -16,7 +16,8 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - Mapster (nesne eşleme)
 - Vertical Slice (feature klasörü + handler)
 - MediatR 15 (Mediator, `IRequestHandler`, Pipeline Behavior, Command / Query ayrımı)
-- JWT Bearer kimlik doğrulama (`Microsoft.AspNetCore.Authentication.JwtBearer`; token doğrulama ayarı henüz yapılmadı, bkz. Gün 11)
+- JWT Bearer kimlik doğrulama (`Microsoft.AspNetCore.Authentication.JwtBearer`)
+- Rol tabanlı ve policy tabanlı yetkilendirme (`IAuthorizationRequirement`, `AuthorizationHandler`)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
 - Dev Container (`.devcontainer`)
 
@@ -27,7 +28,9 @@ ECommerce/
   ECommerce.slnx                 # Solution dosyası (dört projeyi içerir; Infrastructure henüz ekli değil)
   ECommerce.Api/                 # Sunum katmanı: Web API
     Program.cs                   # Servis kayıtları, middleware pipeline
-    Controllers/                 # ShopController, ProductsController, AuthController
+    Controllers/                 # ShopController, ProductsController, AuthController, OrdersController
+    Authorization/               # MinimumAgeRequirement, MinimumAgeHandler
+    OpenApi/                     # Bearer için OpenAPI transformer'ları
     Middlewares/                 # ExceptionHandling, Logging, RequestTiming
     Options/                     # ShopSettingsOption (Options Pattern)
     DemoLifeTime.cs              # Service lifetime demosu
@@ -37,6 +40,7 @@ ECommerce/
   ECommerce.Application/         # Uygulama katmanı
     Auth/                        # AppUser, InMemoryUserStore, JwtService
     Feature/Auth/Login/          # LoginRequest, validator ve handler
+    Feature/Auth/Register/       # RegisterUserRequest, validator ve handler
     Feature/Products/Commands/
       CreateProduct/             # CreateProductCommandHandler (ilk vertical slice)
     Feature/Products/Queries/
@@ -84,8 +88,10 @@ Test için:
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
 - `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
 - `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
-- `POST /api/auth` → e-posta ve şifreyle JWT üretir (`{ accessToken, expiresAt }`, bkz. Gün 11)
-- `POST /api/products` → `[Authorize]` korumalıdır; token doğrulama ayarı eksik olduğu için şu an token ile de `401` döner (bkz. Gün 11). Yetkilendirme geçildiğinde isteği MediatR ile handler'a gönderir; geçersizse `400` (`ValidationProblem`), geçerliyse kaydedip `201` ve `{ id, name, price, createdDate }` döner, tüm bildirim kanallarından haber verir (bkz. Gün 10)
+- `POST /api/auth/login` → e-posta ve şifreyle JWT üretir (`{ accessToken, expiresAt }`)
+- `POST /api/auth/register` → `Customer` rolünde kullanıcı oluşturur; `201` ve token döner (bkz. Gün 12)
+- `POST /api/products` → yalnızca `Admin` rolü (token yoksa `401`, rol uygun değilse `403`). İsteği MediatR ile handler'a gönderir; geçersizse `400` (`ValidationProblem`), geçerliyse kaydedip `201` ve `{ id, name, price, createdDate }` döner, tüm bildirim kanallarından haber verir (bkz. Gün 10)
+- `POST /api/orders` → `MinimumAge18` policy'si ile korunur; yetki geçilirse `200` döner (henüz sipariş oluşturmaz, bkz. Gün 12)
 - `GET /api/products/{id}` → tek ürün (`{ id, name, sku, price, stock, categoryId }`); yoksa `404`
 - `PUT /api/products/{id}` → ürünü günceller; `DELETE /api/products/{id}` → siler (`204`, yoksa `404`)
 - `GET /api/products/categories/{categoryId}` → kategorideki ürünler, kategori adıyla (bkz. Gün 9)
@@ -706,6 +712,7 @@ Token, simetrik anahtarla `HMAC-SHA256` kullanılarak imzalanır ve `AuthRespons
 `Feature/Auth/Login/` altında istek (`LoginRequest`), validator (boş e-posta / şifre `400`) ve handler (`LogingRequestHandler`) yer alır. `AuthController` yalnızca `mediator.Send` çağırır; doğrulama Gün 10'daki `ValidationBehavior`'dan kendiliğinden geçer.
 
 ```bash
+# Gün 12'den itibaren adres: /api/auth/login
 curl -X POST http://localhost:5020/api/auth \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@shop.local","password":"Pass!123"}'
@@ -713,11 +720,86 @@ curl -X POST http://localhost:5020/api/auth \
 
 **Bilinen noktalar:**
 
-- **Token doğrulama henüz bağlanmadı.** `AddJwtBearer()` parametresiz çağrıldığı ve yapılandırmada karşılığı olmadığı için API, kendi ürettiği token'ı da reddeder: `401`, `The signature key was not found`. `TokenValidationParameters` (issuer, audience, imza anahtarı) verilmelidir.
+- **Token doğrulama henüz bağlanmadı.** `AddJwtBearer()` parametresiz çağrıldığı ve yapılandırmada karşılığı olmadığı için API, kendi ürettiği token'ı da reddeder: `401`, `The signature key was not found`. `TokenValidationParameters` (issuer, audience, imza anahtarı) verilmelidir. (Gün 12'de giderildi.)
 - Yanlış şifre `ArgumentException` fırlatır ve `500` döner; `401` olmalıdır.
 - İmza anahtarı koda gömülüdür (user-secrets ya da ortam değişkeni kullanılmalı); şifreler düz metin tutulur (hash'lenmelidir).
-- Rol ve `birthdate` claim'leri token'a yazılıyor ama henüz hiçbir yetki kuralında kullanılmıyor.
+- Rol ve `birthdate` claim'leri token'a yazılıyor ama henüz hiçbir yetki kuralında kullanılmıyor. (Gün 12'de giderildi.)
 - `NotFoundException` handler dosyasının içindedir; `Application/Exceptions` gibi ayrı bir yere taşınmalı.
 - `404` durumunda da `LoggingMiddleware` ve `RequestTimingMiddleware`'in yanıt logları yazılmaz (Gün 10'daki `finally` notu).
 - `ProductService.GetProductAsync` artık controller'dan çağrılmıyor.
-- `ECommerce.Api.http` dosyasında login ve token'lı istek örneği yok.
+- `ECommerce.Api.http` dosyasında login ve token'lı istek örneği yok. (Gün 12'de giderildi.)
+
+### Gün 12 – 25.12.2026
+
+**Konular:** Token doğrulama ayarları, kullanıcı kaydı (register), rol tabanlı yetkilendirme, OpenAPI transformer'ları ile Scalar'da Bearer desteği, policy tabanlı yetkilendirme (Requirement / Handler), `TimeProvider`, `MapInboundClaims`
+
+#### 1. Token doğrulama
+
+Gün 11'de API kendi ürettiği token'ı reddediyordu. `AddJwtBearer` içine `TokenValidationParameters` verildi:
+
+| Ayar | Kontrol ettiği |
+|---|---|
+| `ValidIssuer`, `ValidAudience` | Token'ı kimin, kimin için ürettiği |
+| `IssuerSigningKey`, `ValidAlgorithms` | İmza ve imza algoritması (`HMAC-SHA256`) |
+| `ValidateLifetime` | Süresinin dolup dolmadığı |
+| `NameClaimType`, `RoleClaimType` | Kullanıcı adı ve rolün hangi claim'den okunacağı |
+
+#### 2. Kullanıcı kaydı (register dilimi)
+
+`Feature/Auth/Register/` altına `RegisterUserRequest`, `RegisterUserRequestValidator` ve `RegisterUserCommandHandler` eklendi. Handler kullanıcıyı her zaman `Customer` rolüyle oluşturur ve doğrudan token döndürür; yanıt `201 Created`'dır. Validator e-posta biçimini ve doğum tarihinin gelecekte olmamasını kontrol eder. `AuthController` adresleri `POST /api/auth/login` ve `POST /api/auth/register` oldu.
+
+```bash
+curl -X POST http://localhost:5020/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ali@shop.local","password":"Pass!123","fullName":"Ali Veli","birthDate":"2000-05-20"}'
+```
+
+#### 3. Rol tabanlı yetkilendirme
+
+`AddProduct` artık `[Authorize(Roles = AppRoles.Admin)]` ile korunur. Token'daki `role` claim'i dizi yerine tek değer (`user.Roles[0]`) olarak yazılır; birden fazla rolü olan kullanıcının yalnızca ilk rolü token'a girer.
+
+- `401 Unauthorized`: kimlik doğrulanamadı (token yok ya da geçersiz).
+- `403 Forbidden`: kimlik belli, ama yetki yetersiz.
+
+`ProductsController` üzerinde yorum satırındaki `[Authorize]` ve `[AllowAnonymous]`, tüm controller'ı kapatıp tek bir action'ı açma örneğidir.
+
+`.http` dosyasına admin ile login olup dönen token'ı ürün ekleme isteğinde kullanan örnek eklendi.
+
+#### 4. Scalar'da Bearer token
+
+`OpenApi/BearerSecuritySchemeTransformer.cs` içinde iki transformer vardır:
+
+- `BearerSecuritySchemeTransformer` (`IOpenApiDocumentTransformer`): belgeye `Bearer` güvenlik şemasını ekler.
+- `AuthorizeOperationTransformer` (`IOpenApiOperationTransformer`): yalnızca `[Authorize]` taşıyan (ve `[AllowAnonymous]` olmayan) endpoint'leri bu şemayla işaretler.
+
+Scalar'da `AddPreferredSecuritySchemes` ile Bearer seçili gelir (tema `Moon`); token arayüzden girilip korumalı endpoint'ler denenebilir.
+
+#### 5. Policy tabanlı yetkilendirme
+
+Rol yetmediğinde (ör. "18 yaşından büyük olmalı") kural bir **policy** olarak yazılır:
+
+| Parça | Görevi |
+|---|---|
+| `MinimumAgeRequirement` | Kuralın verisini tutar (`MinimumAge`) |
+| `MinimumAgeHandler` | `birthdate` claim'inden yaşı hesaplayıp karar verir |
+| `AddPolicy("MinimumAge18", ...)` | Kimlik doğrulama şartını ve requirement'ı birleştirir |
+| `[Authorize(Policy = "MinimumAge18")]` | Kuralı `OrdersController.CreateOrder`'a uygular |
+
+```csharp
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IAuthorizationHandler, MinimumAgeHandler>();
+```
+
+Handler tarihi `DateTime.Now` yerine `TimeProvider`'dan alır; testte sabit bir "bugün" verilebilir.
+
+#### 6. `MapInboundClaims = false`
+
+JwtBearer varsayılan olarak bazı kısa claim adlarını uzun .NET adlarına çevirir (`role` → `ClaimTypes.Role`, `birthdate` → `ClaimTypes.DateOfBirth`). Bu durumda `RoleClaimType = "role"` ve `FindFirst("birthdate")` eşleşmez; geçerli token ile `403` alınır. `bearer.MapInboundClaims = false` claim adlarını token'daki haliyle bırakır.
+
+**Bilinen noktalar:**
+
+- **Yaş kontrolü hatalı.** `MinimumAgeHandler`'da `calculateAge(...) > requirement.MinimumAge` ifadesi `>=`, `calculateAge` içindeki `birthDate.AddYears(age) >= today` ifadesi ise `>` olmalıdır. Bu haliyle kullanıcı ancak 19. doğum gününün ertesi günü sipariş verebilir.
+- Register aynı e-postanın tekrar kaydedilmesini engellemez; `password` ve `fullName` için kural yoktur (boş şifre kabul edilir).
+- `InMemoryUserStore.Add` içindeki `Max + 1` ile `Id` üretimi eşzamanlı isteklerde güvenli değildir. Kayıtlar uygulama yeniden başlayınca silinir.
+- `PUT` ve `DELETE /api/products/{id}` hâlâ yetkisiz erişime açıktır.
+- Yanlış şifre hâlâ `500` döner (`401` olmalı); imza anahtarı koda gömülü, şifreler düz metindir.
