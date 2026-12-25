@@ -42,7 +42,7 @@ public class JwtService : IJwtService
              {
                 [JwtRegisteredClaimNames.Sub] = user.Id,
                 [JwtRegisteredClaimNames.Email] = user.Email,
-                ["role"] = user.Roles,
+                ["role"] = user.Roles[0],
                 ["birthdate"] = user.BirthDate.ToString("yyyy-MM-dd"),
                 ["name"] = user.FullName
              },

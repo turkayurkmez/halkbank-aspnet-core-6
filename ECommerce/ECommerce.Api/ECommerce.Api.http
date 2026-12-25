@@ -3,14 +3,28 @@
 GET {{ECommerce.Api_HostAddress}}/api/products
 Accept: application/json
 
-### Yeni ürün ekleme test:
+### Admin ile login ol ve token al:
 
-POST {{ECommerce.Api_HostAddress}}/api/products
+# @name login
+POST {{ECommerce.Api_HostAddress}}/api/auth/login
 Content-Type: application/json
 
 {
-    "name": "A",
-    "sku":"TST-005",
+    "email": "admin@shop.local",
+    "password": "Pass!123"
+}
+
+### Token ile yeni ürün ekleme test:
+
+@token = {{login.response.body.accessToken}}
+
+POST {{ECommerce.Api_HostAddress}}/api/products
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "name": "ABC",
+    "sku":"TST-010",
     "price":100,
     "stock":10,
     "categoryId":1 
