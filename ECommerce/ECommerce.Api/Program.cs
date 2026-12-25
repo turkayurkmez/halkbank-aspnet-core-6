@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using ECommerce.Api;
 using ECommerce.Api.Middlewares;
+using ECommerce.Api.OpenApi;
 using ECommerce.Api.Options;
 using ECommerce.Application.Auth;
 using ECommerce.Application.Behaviors;
@@ -30,7 +31,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers()
                 .AddJsonOptions(option => option.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(option =>
+{
+    option.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+    option.AddOperationTransformer<AuthorizeOperationTransformer>();
+});
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(
     bearer =>
@@ -45,7 +50,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtService.SigningKey)),
             ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             ValidateLifetime = true,
-            NameClaimType ="name",
+            NameClaimType = "name",
             RoleClaimType = "role"
         };
     }
@@ -114,10 +119,17 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await DataSeeder.SeedAsync(db);
 
-  
+    /*
+      Amacımız, scalar arayüzünden token değerini göndererek, örneğin ürün ekleme işini yapabilmek.
+      Önce OpenApi'nin Bearer'ı görmesi sonra da hangi endpoint'in [Authorize] ile engellendiğini yakalaması gerekir
+    */
 
     app.MapOpenApi();
-    app.MapScalarApiReference(config => config.Theme = ScalarTheme.BluePlanet);
+    app.MapScalarApiReference(config =>
+    {
+        config.Theme = ScalarTheme.Moon;
+        config.AddPreferredSecuritySchemes(JwtBearerDefaults.AuthenticationScheme);
+    });
 }
 
 app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");

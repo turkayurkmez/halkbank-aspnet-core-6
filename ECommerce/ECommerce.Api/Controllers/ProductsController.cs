@@ -14,6 +14,7 @@ namespace ECommerce.Api.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    //[Authorize] //Tümü yasak
     public class ProductsController(
      NotificationService notificationService,
      IProductService productService,
@@ -25,6 +26,7 @@ namespace ECommerce.Api.Controllers
         // işlemi yönlendirmek 
         // ve sonucu istemciye iletmek
 
+        //[AllowAnonymous] 
         [HttpGet]
         public async Task<IActionResult> GetProducts()
         {
