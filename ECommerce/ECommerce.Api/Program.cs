@@ -25,9 +25,23 @@ using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+using Serilog;
 
+
+
+Log.Logger = new LoggerConfiguration()
+                 .WriteTo.Console()
+                 .CreateBootstrapLogger();
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((context,services,configuration) =>
+   configuration.ReadFrom.Configuration(context.Configuration)
+                .ReadFrom.Services(services)
+                .Enrich.FromLogContext()
+        );
+
+
 //httpContext (istek, yanıt ve bu eylemlerde kullanılacak detaylar.) içinde olması gereken servisleri kaydeden ve konfigüre eden nesne ve alan.
 
 builder.Services.AddControllers()
@@ -147,7 +161,10 @@ if (app.Environment.IsDevelopment())
 
 app.Logger.LogInformation($"Varsayılan para birimi: {app.Configuration["ShopSettings:Curency"]}");
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseMiddleware<LoggingMiddleware>();
+//app.UseMiddleware<LoggingMiddleware>();
+app.UseSerilogRequestLogging(option => 
+        option.EnrichDiagnosticContext = (diagnosticContext, httpContext) 
+                                       => diagnosticContext.Set("UserId", httpContext.User.FindFirst("sub")?.Value));
 //ikinci
 app.UseMiddleware<RequestTimingMiddleware>();
 
