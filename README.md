@@ -19,11 +19,15 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - JWT Bearer kimlik doğrulama (`Microsoft.AspNetCore.Authentication.JwtBearer`)
 - Rol tabanlı ve policy tabanlı yetkilendirme (`IAuthorizationRequirement`, `AuthorizationHandler`)
 - OpenAPI + Scalar (API dokümantasyon arayüzü)
-- Dev Container (`.devcontainer`)
+- ProblemDetails ile merkezi hata yanıtları
+- Serilog (yapılandırılmış loglama; Console, File ve Seq sink'leri)
+- Seq (log arama arayüzü)
+- Dev Container + Docker Compose (`.devcontainer`)
 
 ## Proje Yapısı
 
 ```text
+.devcontainer/                   # devcontainer.json + docker-compose.yml (app ve seq servisleri)
 ECommerce/
   ECommerce.slnx                 # Solution dosyası (dört projeyi içerir; Infrastructure henüz ekli değil)
   ECommerce.Api/                 # Sunum katmanı: Web API
@@ -31,11 +35,12 @@ ECommerce/
     Controllers/                 # ShopController, ProductsController, AuthController, OrdersController
     Authorization/               # MinimumAgeRequirement, MinimumAgeHandler
     OpenApi/                     # Bearer için OpenAPI transformer'ları
-    Middlewares/                 # ExceptionHandling, Logging, RequestTiming
+    Middlewares/                 # ExceptionHandling, RequestTiming, Logging (artık kullanılmıyor)
     Options/                     # ShopSettingsOption (Options Pattern)
     DemoLifeTime.cs              # Service lifetime demosu
     appsettings*.json            # Yapılandırma
     Properties/launchSettings.json
+    logs/                        # Serilog dosya logları (git'e dahil değil)
     ECommerce.Api.http           # Hızlı endpoint test dosyası
   ECommerce.Application/         # Uygulama katmanı
     Auth/                        # AppUser, InMemoryUserStore, JwtService
@@ -82,11 +87,13 @@ dotnet run --project Demo.Solid                # SOLID örnekleri
 dotnet run --project DILifeTime.POC            # DI yaşam süresi denemesi
 ```
 
+Dev Container açıldığında Seq de birlikte başlar. Loglar host'ta `http://localhost:5341` adresindeki Seq arayüzünden izlenir; uygulama container içinden aynı porta log gönderir (bkz. Gün 13).
+
 Test için:
 
 - `GET /ping` → `{ "message": "Uygulama ayakta!" }`
 - `GET /api/shop` → aktif ortamın `ShopSettings` değerleri
-- `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve JSON hata mesajı döner
+- `GET /api/shop/hata` → bilerek hata fırlatır; `500` ve ProblemDetails yanıtı döner (bkz. Gün 13)
 - `GET /api/products` → ürün listesi (artık SQLite veritabanından gelir)
 - `POST /api/auth/login` → e-posta ve şifreyle JWT üretir (`{ accessToken, expiresAt }`)
 - `POST /api/auth/register` → `Customer` rolünde kullanıcı oluşturur; `201` ve token döner (bkz. Gün 12)
@@ -798,8 +805,85 @@ JwtBearer varsayılan olarak bazı kısa claim adlarını uzun .NET adlarına ç
 
 **Bilinen noktalar:**
 
-- **Yaş kontrolü hatalı.** `MinimumAgeHandler`'da `calculateAge(...) > requirement.MinimumAge` ifadesi `>=`, `calculateAge` içindeki `birthDate.AddYears(age) >= today` ifadesi ise `>` olmalıdır. Bu haliyle kullanıcı ancak 19. doğum gününün ertesi günü sipariş verebilir.
+- **Yaş kontrolü hatalı.** (Gün 13'te giderildi.) `MinimumAgeHandler`'da `calculateAge(...) > requirement.MinimumAge` ifadesi `>=`, `calculateAge` içindeki `birthDate.AddYears(age) >= today` ifadesi ise `>` olmalıdır. Bu haliyle kullanıcı ancak 19. doğum gününün ertesi günü sipariş verebilir.
 - Register aynı e-postanın tekrar kaydedilmesini engellemez; `password` ve `fullName` için kural yoktur (boş şifre kabul edilir).
 - `InMemoryUserStore.Add` içindeki `Max + 1` ile `Id` üretimi eşzamanlı isteklerde güvenli değildir. Kayıtlar uygulama yeniden başlayınca silinir.
 - `PUT` ve `DELETE /api/products/{id}` hâlâ yetkisiz erişime açıktır.
 - Yanlış şifre hâlâ `500` döner (`401` olmalı); imza anahtarı koda gömülü, şifreler düz metindir.
+
+### Gün 13 – 28.12.2026
+
+**Konular:** Yaş kontrolü düzeltmesi (sınır değerleri), ProblemDetails ile merkezi hata yönetimi, Serilog ile yapılandırılmış loglama, istek loglama, Seq ve Docker Compose tabanlı Dev Container
+
+#### 1. Sınır değeri hatası: `MinimumAgeHandler`
+
+Gün 12'deki policy, kullanıcıyı ancak 19. doğum gününün ertesi günü kabul ediyordu. İki karşılaştırma düzeltildi:
+
+| İfade | Eski | Yeni | Anlamı |
+|---|---|---|---|
+| `calculateAge(...) ? MinimumAge` | `>` | `>=` | Tam 18 yaşındaki de geçer |
+| `birthDate.AddYears(age) ? today` | `>=` | `>` | Doğum gününde yaş dolmuş sayılır |
+
+Yetki kurallarında sınır değerleri (tam 18, doğum gününün kendisi) ayrıca test edilmelidir.
+
+#### 2. Hata yanıtlarında standart: ProblemDetails
+
+`ExceptionHandlingMiddleware`'deki ayrı `catch` blokları tek `catch` ve `WriteProblemAsync` metodundaki tip eşlemeli `switch` ile değiştirildi:
+
+| Exception | Status | Yanıt | Log seviyesi |
+|---|---|---|---|
+| `ValidationException` | 400 | `ValidationProblem` (`errors`, `traceId`, `instance`) | Warning |
+| `NotFoundException` | 404 | `{ "message": "..." }` | Warning |
+| Diğerleri | 500 | `ProblemDetails` | Error |
+
+- **ProblemDetails** (RFC 9457), HTTP hata gövdesi için standart biçimdir: `type`, `title`, `status`, `detail`, `instance`.
+- **`traceId`:** yanıta eklenir; kullanıcının bildirdiği hata, loglardaki kayıtla bu değer üzerinden eşleştirilir.
+- **`detail`** yalnızca Development ortamında doldurulur. Exception tipi ve mesajı production'da dışarıya sızdırılmaz; bunun için middleware'e `IWebHostEnvironment` enjekte edildi.
+- Yanıt yazılmaya başlamışsa (`Response.HasStarted`) exception yeniden fırlatılır.
+
+#### 3. Serilog ile yapılandırılmış loglama
+
+`ECommerce.Api` projesine `Serilog.AspNetCore` ve `Serilog.Sinks.Seq` paketleri eklendi.
+
+- **Bootstrap logger:** `CreateBootstrapLogger()` ile uygulama henüz kurulurken de log yazılabilir; host hazır olunca asıl yapılandırma devreye girer.
+- **`builder.Host.UseSerilog(...)`:** varsayılan loglama altyapısının yerine geçer. Mevcut `ILogger<T>` kodları değişmeden çalışır. Ayarlar `ReadFrom.Configuration` ile `appsettings*.json`'dan, bağımlılıklar `ReadFrom.Services` ile DI'dan okunur.
+- **Seviyeler:** varsayılan `Information`; `Microsoft` ve `System` için `Warning`. `appsettings.Development.json` EF Core SQL komutlarını (`Database.Command`) `Information` ile açar.
+- **Sink (logun yazıldığı hedef):** Console (özel `outputTemplate`), File (`logs/ecommerce-.log`, günlük dosya, son 7 dosya saklanır) ve Seq (`http://localhost:5341`).
+- **Zenginleştirme (enrichment):** her kayda `Application = ECommerce.Api` özelliği eklenir; `Enrich.FromLogContext()` akış içinde eklenen özellikleri de kayda taşır.
+- **Yapılandırılmış log:** `{Method} {Path}` gibi yer tutucular metne gömülmekle kalmaz, ayrı alanlar olarak saklanır ve Seq'te bu alanlarla sorgulanır (ör. `Path = '/api/products'`). Bu yüzden `$"..."` yerine mesaj şablonu kullanılmalıdır.
+
+#### 4. İstek loglama: `UseSerilogRequestLogging`
+
+Kendi yazdığımız `LoggingMiddleware` devre dışı bırakıldı (yorum satırı). Yerine istek başına tek satırda metot, path, status code ve süreyi yazan hazır middleware geldi. `EnrichDiagnosticContext` ile token'daki `sub` claim'i `UserId` olarak kayda eklenir:
+
+```csharp
+app.UseSerilogRequestLogging(option =>
+    option.EnrichDiagnosticContext = (diagnosticContext, httpContext)
+        => diagnosticContext.Set("UserId", httpContext.User.FindFirst("sub")?.Value));
+```
+
+Exception durumunda da kayıt yazıldığı için Gün 10'daki "hata alan isteklerin yanıt logu yazılmıyor" sorunu istek logu için giderildi. `RequestTimingMiddleware`'de ise aynı eksik sürüyor.
+
+#### 5. Seq ve Docker Compose
+
+Dev Container tek imajdan Docker Compose yapısına geçirildi (`.devcontainer/docker-compose.yml`):
+
+| Servis | Görevi |
+|---|---|
+| `app` | .NET 10 SDK; kodun derlenip çalıştığı container |
+| `seq` | `datalust/seq`; logları toplar, arama ve filtreleme arayüzü sunar |
+
+- `network_mode: service:app` ile iki container aynı ağı paylaşır; uygulama Seq'e `localhost:5341` ile ulaşır.
+- Seq arayüzü host'ta `http://localhost:5341` adresindedir (yalnızca `127.0.0.1`).
+- Seq verisi ve NuGet önbelleği named volume'lerde tutulur; container yeniden oluşturulunca silinmez.
+- Arayüz parolasızdır (`SEQ_FIRSTRUN_NOAUTHENTICATION`). Bu yalnızca eğitim / yerel kullanım içindir.
+
+**Bilinen noktalar:**
+
+- **İstek logu 400 ve 404'ü 500 olarak yazıyor.** `UseSerilogRequestLogging`, `ExceptionHandlingMiddleware`'den sonra eklendiği için exception'ı yanıta çevrilmeden önce görür. İstemci doğru status code'u alır, ancak logda `responded 500` ve `ERR` görünür.
+- 500 durumundaki `LogError` çağrısına `ex` verilmez; stack trace bu kayıtta yoktur (yalnızca istek logu kaydında bulunur).
+- `404` yanıtı hâlâ ProblemDetails değil ve `traceId` içermiyor.
+- `LogWarning(notFound.Message)` mesajı şablon olarak kullanır; `LogWarning("{Message}", ...)` biçimi tercih edilmelidir.
+- `Program.cs`'teki `$"Varsayılan para birimi: ..."` logu yapılandırılmış değildir ve `Curency` yazım hatası sürüyor.
+- Kapanışta tamponda kalan loglar için `Log.CloseAndFlush()` çağrısı eklenmemiştir.
+- `ExceptionHandlingMiddleware.cs`'te gereksiz `using Microsoft.CodeAnalysis;` satırı var.
