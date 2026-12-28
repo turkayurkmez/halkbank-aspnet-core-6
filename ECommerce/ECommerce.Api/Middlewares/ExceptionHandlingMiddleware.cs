@@ -1,10 +1,11 @@
 using System;
 using ECommerce.Application.Feature.Products.Queries.GetProduct;
 using FluentValidation;
+using Microsoft.CodeAnalysis;
 
 namespace ECommerce.Api.Middlewares;
 
-public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger, IWebHostEnvironment environment)
 {
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -15,30 +16,63 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
         {
             //sonraki middleware ve endpoint'leri try içine aldık:
             await next(httpContext);
-        }
-        catch (ValidationException ex)
-        {
-            var errors = ex.Errors.GroupBy(e=>e.PropertyName)
-                                  .ToDictionary(g=>g.Key, g=>g.Select(e=>e.ErrorMessage).ToArray());
-
-            await Results.ValidationProblem(errors).ExecuteAsync(httpContext);                      
-        }
-        catch(NotFoundException ex)
-        {
-            await Results.NotFound(new {message = ex.Message}).ExecuteAsync(httpContext);
-        }
+        }     
         catch (Exception ex)
-        {
-            logger.LogError(ex,"İşlenmeyen hata: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+        {      
 
             if (httpContext.Response.HasStarted)
             {
                 throw;
             }
 
-            httpContext.Response.StatusCode  = StatusCodes.Status500InternalServerError;
-            await httpContext.Response.WriteAsJsonAsync(new {error = "Beklenmeyen bir hata meydana geldi..."});          
-        
+            await WriteProblemAsync(httpContext, ex);
+
         }
     }
+
+    private async Task WriteProblemAsync(HttpContext context, Exception ex)
+    {
+        var instance = context.Request.Path.Value;
+        var extensions = new Dictionary<string, object?>
+        {
+            ["traceId"] = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier
+        };
+
+        IResult result;
+
+        switch (ex)
+        {
+            case ValidationException validation:
+                var errors = validation.Errors.GroupBy(e => e.PropertyName)
+                                 .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
+
+                logger.LogWarning("Doğrulama hatası! {ErrorsCount} hata ", validation.Errors.Count());
+                result = Results.ValidationProblem(errors,
+                                                   title: "Doğrulama hatası",
+                                                   instance: instance,
+                                                   statusCode: StatusCodes.Status400BadRequest,
+                                                   extensions: extensions);             
+
+                break;
+            case NotFoundException notFound:
+                logger.LogWarning(notFound.Message);
+                result = Results.NotFound(new {message = notFound.Message });
+                break;
+            default:
+                logger.LogError("İşlenmeyen bir hata meydana geldi...{Method} {Path}",context.Request.Method, context.Request.Path);
+                var detail = environment.IsDevelopment() ? $"{ex.GetType().Name}: {ex.Message}" : null;
+                result = Results.Problem(detail: detail,
+                                         instance:instance,
+                                         statusCode:StatusCodes.Status500InternalServerError,
+                                         extensions:extensions
+                                         );
+                break;
+        }
+
+        await result.ExecuteAsync(context);
+
+
+    }
+
+
 }
