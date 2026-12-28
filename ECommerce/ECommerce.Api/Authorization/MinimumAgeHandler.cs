@@ -14,7 +14,7 @@ public class MinimumAgeHandler (TimeProvider time) : AuthorizationHandler<Minimu
        if (DateOnly.TryParseExact(claim,"yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birthDate))
        {
           var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-          if (calculateAge(birthDate,today) > requirement.MinimumAge)
+          if (calculateAge(birthDate,today) >= requirement.MinimumAge)
           {
               context.Succeed(requirement);
           }
@@ -26,7 +26,7 @@ public class MinimumAgeHandler (TimeProvider time) : AuthorizationHandler<Minimu
     private int calculateAge(DateOnly birthDate, DateOnly today)
     {
         var age = today.Year - birthDate.Year;
-        if (birthDate.AddYears(age) >= today)
+        if (birthDate.AddYears(age) > today)
         {
             age --;
         }
