@@ -17,8 +17,16 @@ public class Order : IEntity
 
     public decimal CalculateTotal()
     {
-        
-         return 950;
+         int minQuantity = 10;
+         decimal discountRate = 0.05m;
+         
+         var quantity = OrderItems.Sum(p=>p.Quantity);
+         var total = OrderItems.Sum(p=>p.Quantity * p.UnitPrice);
+         
+         return quantity >= minQuantity ? total * (1-discountRate) : total;
+
+
+         
 
     } 
 

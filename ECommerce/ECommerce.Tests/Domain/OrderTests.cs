@@ -39,4 +39,26 @@ public class OrderTests
         //Assert (beklenti)
         total.Should().Be(500m);
     }
+
+    [Fact]
+    public void Farkli_Urunlerden_Toplam_10_Adet_oldugunda_Yuzde_5_Indirim_Uygular()
+    {
+          var order = new Order
+        {
+            OrderItems = [
+                new OrderItem { ProductId=1, Quantity=6, UnitPrice=100m},
+                new OrderItem { ProductId=2, Quantity=4, UnitPrice=50m},
+
+            ]
+        };
+
+       var total = order.CalculateTotal();
+
+        //Assert (beklenti)
+        total.Should().Be(760m);
+
+
+    }
+
+
 }
