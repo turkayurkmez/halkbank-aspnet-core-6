@@ -1,6 +1,6 @@
 # Halkbank ASP.NET Core – Grup 6 (ECommerce Demo)
 
-Bu proje, ASP.NET Core eğitimi sırasında geliştirilen bir **demo e-ticaret API** uygulamasıdır.
+Bu proje, ASP.NET Core eğitimi sırasında geliştirilen bir **demo e-ticaret API** uygulamasıdır. Tamamlanmıştır
 
 Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlığı altında açıklanarak bu dosya güncellenir.
 
