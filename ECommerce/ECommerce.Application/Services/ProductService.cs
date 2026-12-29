@@ -1,4 +1,5 @@
 using System;
+using ECommerce.Application.Feature.Products.Queries.GetProduct;
 using ECommerce.Application.Requests;
 using ECommerce.Application.Responses;
 using ECommerce.Domain.Contracts;
@@ -37,7 +38,13 @@ public class ProductService(IUnitOfWork uow) : IProductService
 
   public async Task<Product?> GetProductAsync(int id)
   {
-    return await uow.ProductRepository.GetByIdAsync(id);
+    var product =  await uow.ProductRepository.GetByIdAsync(id);
+    if (product is null)
+    {
+       throw new NotFoundException($"id'si {id} olan bir ürün bulunamadı");
+    }
+    
+    return product;
   }
 
   public async Task<List<Product>> GetProductsAsync()
