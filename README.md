@@ -22,6 +22,8 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 - ProblemDetails ile merkezi hata yanıtları
 - Serilog (yapılandırılmış loglama; Console, File ve Seq sink'leri)
 - Seq (log arama arayüzü)
+- xUnit, FluentAssertions, Moq (unit test)
+- `WebApplicationFactory` + geçici SQLite (integration test)
 - Dev Container + Docker Compose (`.devcontainer`)
 
 ## Proje Yapısı
@@ -29,7 +31,7 @@ Her gün commit'lenen konular analiz edilir ve aşağıda ilgili günün başlı
 ```text
 .devcontainer/                   # devcontainer.json + docker-compose.yml (app ve seq servisleri)
 ECommerce/
-  ECommerce.slnx                 # Solution dosyası (dört projeyi içerir; Infrastructure henüz ekli değil)
+  ECommerce.slnx                 # Solution dosyası (beş projeyi içerir; Infrastructure henüz ekli değil)
   ECommerce.Api/                 # Sunum katmanı: Web API
     Program.cs                   # Servis kayıtları, middleware pipeline
     Controllers/                 # ShopController, ProductsController, AuthController, OrdersController
@@ -58,6 +60,11 @@ ECommerce/
     Mapping/                     # ProductMappingConfig (Mapster IRegister örneği)
     Services/                    # IProductService, ProductService, NotificationService
     Class1.cs                    # Şablondan kalan boş sınıf
+  ECommerce.Tests/               # Test projesi (bkz. Gün 14)
+    Domain/                      # OrderTests
+    Services/                    # ProductServiceTests
+    Features/Products/           # CreateProductCommandHandler testi
+    Integration/                 # ApiFactory ve endpoint testleri
   ECommerce.Domain/              # Domain katmanı
     Contracts/                   # IRepository<T>, IProductRepository, IUnitOfWork
     Entities/                    # Product, Category, Customer, Order, OrderItem
@@ -85,6 +92,7 @@ Komutlar repo kök dizininden çalıştırılır:
 dotnet run --project ECommerce/ECommerce.Api   # API (http profili: http://localhost:5020)
 dotnet run --project Demo.Solid                # SOLID örnekleri
 dotnet run --project DILifeTime.POC            # DI yaşam süresi denemesi
+dotnet test ECommerce/ECommerce.slnx           # unit ve integration testleri (bkz. Gün 14)
 ```
 
 Dev Container açıldığında Seq de birlikte başlar. Loglar host'ta `http://localhost:5341` adresindeki Seq arayüzünden izlenir; uygulama container içinden aynı porta log gönderir (bkz. Gün 13).
@@ -887,3 +895,77 @@ Dev Container tek imajdan Docker Compose yapısına geçirildi (`.devcontainer/d
 - `Program.cs`'teki `$"Varsayılan para birimi: ..."` logu yapılandırılmış değildir ve `Curency` yazım hatası sürüyor.
 - Kapanışta tamponda kalan loglar için `Log.CloseAndFlush()` çağrısı eklenmemiştir.
 - `ExceptionHandlingMiddleware.cs`'te gereksiz `using Microsoft.CodeAnalysis;` satırı var.
+
+### Gün 14 – 29.12.2026
+
+**Konular:** Unit test (xUnit), Arrange-Act-Assert, FluentAssertions, TDD döngüsü, Moq ile bağımlılıkları taklit etme, integration test (`WebApplicationFactory`)
+
+#### 1. Test projesi
+
+`ECommerce.Tests` projesi oluşturulup `ECommerce.slnx`'e eklendi.
+
+| Paket | Görevi |
+|---|---|
+| `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | Testleri yazmak ve çalıştırmak |
+| `FluentAssertions` | Beklentileri okunur biçimde yazmak (`total.Should().Be(950m)`) |
+| `Moq` | Arayüzlerin sahte (mock) kopyalarını üretmek |
+| `Microsoft.AspNetCore.Mvc.Testing` | API'yi test içinde ayağa kaldırmak |
+| `coverlet.collector` | Kod kapsamı (coverage) toplamak |
+
+- **`[Fact]`** tek senaryolu test metodunu işaretler; aynı testi farklı verilerle çalıştırmak için **`[Theory]` + `[InlineData]`** kullanılır.
+- **Test adı** senaryoyu ve beklentiyi anlatır: `Adet_10_dan_az_ise_CalcTotal_Indirim_Uygulamaz`.
+- **Arrange – Act – Assert:** hazırlık, eylem ve beklenti bölümleri ayrılır.
+
+#### 2. TDD ile indirim kuralı: `Order.CalculateTotal()`
+
+Kural: siparişteki **toplam adet** 10 veya daha fazlaysa %5 indirim uygulanır. Kod testlerin yönlendirmesiyle adım adım yazıldı:
+
+1. **Kırmızı:** "10 adette 950 döner" testi yazıldı; o anki kod indirim bilmediği için test geçmez.
+2. **En kısa yoldan yeşil:** metot yalnızca `return 950;` yaptı.
+3. **Yeni test:** "5 adette 500 döner" testi sabit değerin yetmediğini gösterdi.
+4. **Gerçek çözüm:** toplam adet ve tutar kalemlerden hesaplandı.
+5. **Sınır durumu:** farklı ürünlerden 6 + 4 adet de indirim alır (`760`).
+
+#### 3. Mock ile servis ve handler testi
+
+`ProductService` ve `CreateProductCommandHandler` veritabanına değil `IUnitOfWork` arayüzüne bağımlıdır (DIP, Gün 4 ve 6). Bu sayede testte veritabanı yerine `Mock<IUnitOfWork>` verilebilir:
+
+```csharp
+_uow.Setup(u => u.ProductRepository).Returns(_products.Object);
+_products.Setup(p => p.GetByIdAsync(36)).ReturnsAsync((Product?)null);
+```
+
+- **SUT (System Under Test):** test edilen nesne; `CreateSut()` metodu ile kurulur.
+- `ProductService.GetProductAsync` artık ürün bulunamazsa `NotFoundException` fırlatır. Test bunu `ThrowAsync<NotFoundException>().WithMessage("*36*")` ile doğrular. (`GET /api/products/{id}` bu metodu değil MediatR handler'ını kullanır.)
+- Handler testi, sonucun entity değil `CreateProductResponse` DTO'su olduğunu doğrular.
+
+#### 4. Integration testleri
+
+Unit test tek bir sınıfı yalıtır; integration test isteği gerçek pipeline'dan (middleware, kimlik doğrulama, yetkilendirme, MediatR, EF Core) geçirir.
+
+- **`ApiFactory : WebApplicationFactory<Program>`:** API'yi ağ portu açmadan bellekte çalıştırır.
+- **Ayrı veritabanı:** `UseSetting("ConnectionStrings:Default", ...)` ile geçici bir SQLite dosyası verilir; migration ve seed gerçekten çalışır, `ecommerce.db` değişmez. EF InMemory kullanılmadı, çünkü seeder `MigrateAsync` çağırır.
+- **Ortam:** `Development` (migration, seed ve OpenAPI yalnızca bu ortamda açık).
+- **Paylaşılan host:** `[Collection]` ile tüm integration testleri tek `ApiFactory` kullanır. Statik bootstrap logger ikinci bir host'ta dondurulamaz.
+- **Gerçek token:** testler `register` / `login` endpoint'lerinden aldıkları JWT ile istek atar.
+- **Kapsam:** 12 endpoint ile OpenAPI ve Scalar; başarılı ve hatalı senaryolar (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `500`). OpenAPI'deki endpoint listesini karşılaştıran test, yeni bir endpoint eklendiğinde kırılarak testinin yazılmasını hatırlatır.
+
+**Bilinen noktalar:**
+
+Integration testleri aşağıdaki sorunları ortaya çıkardı. Sorunlar düzeltilmedi; testler mevcut davranışı doğrular ve adlarında `BilinenSorun` geçer.
+
+| Sorun | Şimdi | Beklenen |
+|---|---|---|
+| `PUT /api/products/{id}` token istemiyor | `200` | `401` |
+| `DELETE /api/products/{id}` token istemiyor | `204` | `401` |
+| `PUT` doğrulama çalıştırmıyor (negatif fiyat) | `200` | `400` |
+| Login'de yanlış parola | `500` | `401` |
+| Olmayan ürünü `PUT` ile güncelleme | `204` | `404` |
+| Aynı e-postayla ikinci kayıt | `201` | `400` veya `409` |
+
+Unit testlerle ilgili:
+
+- `UnitTest1.cs` şablondan kalan boş testtir.
+- `ProductServiceTests` içindeki `Mock<IMapper>` kullanılmıyor.
+- Handler testi yalnızca dönen tipi kontrol eder; `AddAsync` ve `SaveChangesAsync` çağrıları `Verify` ile doğrulanmıyor.
+- İndirim eşiği ve oranı metot içinde sabit yazılıdır.
